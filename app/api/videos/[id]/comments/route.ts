@@ -1,9 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  jsonError,
-  normalizeAuthor,
-  normalizeCommentBody,
-} from "@/lib/api-utils";
+import { jsonError, normalizeCommentBody } from "@/lib/api-utils";
+import { getCurrentUser } from "@/lib/auth";
 import { addComment, listComments } from "@/lib/videos";
 
 export const runtime = "nodejs";
@@ -12,11 +9,19 @@ export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
-  return NextResponse.json({ comments: listComments(id) });
+  const comments = listComments(id, user.id);
+  if (comments === null) return jsonError("Recording not found.", 404);
+  return NextResponse.json({ comments });
 }
 
 export async function POST(request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
 
   let payload: unknown;
@@ -33,8 +38,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   const body = normalizeCommentBody(input.body);
   if (!body) return jsonError("Write a comment before posting.", 400);
 
-  const author = normalizeAuthor(input.author);
-
   let timestampMs: number | null = null;
   if (input.timestampMs !== null && input.timestampMs !== undefined) {
     const value = Number(input.timestampMs);
@@ -44,7 +47,13 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     timestampMs = Math.round(value);
   }
 
-  const comment = addComment({ videoId: id, author, body, timestampMs });
+  const comment = addComment({
+    videoId: id,
+    userId: user.id,
+    author: user.name,
+    body,
+    timestampMs,
+  });
   if (!comment) return jsonError("Recording not found.", 404);
 
   return NextResponse.json({ comment }, { status: 201 });

@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError } from "@/lib/api-utils";
+import { getCurrentUser } from "@/lib/auth";
 import { slugify } from "@/lib/format";
 import { getVideoFilePath, getVideoSource } from "@/lib/videos";
 
@@ -37,8 +38,11 @@ function toWebStream(stream: fs.ReadStream): ReadableStream {
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
-  const video = getVideoSource(id);
+  const video = getVideoSource(id, user.id);
   if (!video) return jsonError("Recording not found.", 404);
 
   const filePath = getVideoFilePath(video.filename);

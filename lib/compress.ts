@@ -113,10 +113,11 @@ const activeCompressions = new Set<string>();
  */
 export async function optimizeStoredVideo(
   videoId: string,
-  options: { auto?: boolean } = {},
+  options: { auto?: boolean; userId: string },
 ): Promise<{ video: Video; compressed: boolean } | null> {
   const auto = options.auto === true;
-  const video = getVideo(videoId);
+  const userId = options.userId;
+  const video = getVideo(videoId, userId);
   if (!video) return null;
   if (video.isCompressed) return { video, compressed: false };
 
@@ -137,7 +138,7 @@ export async function optimizeStoredVideo(
     return { video, compressed: false };
   }
 
-  const source = getVideoSource(videoId);
+  const source = getVideoSource(videoId, userId);
   if (!source) return null;
 
   activeCompressions.add(videoId);
@@ -213,7 +214,7 @@ export async function optimizeStoredVideo(
     if (outputStat.size >= sourceStat.size) {
       // Already efficient — keep the original bytes and just mark it as optimized.
       await fs.rm(outputPath, { force: true }).catch(() => undefined);
-      const marked = markVideoCompressed(videoId, {
+      const marked = markVideoCompressed(videoId, userId, {
         filename: source.filename,
         mimeType: source.mimeType,
         sizeBytes: sourceStat.size,
@@ -222,7 +223,7 @@ export async function optimizeStoredVideo(
       return marked ? { video: marked, compressed: false } : null;
     }
 
-    const updated = markVideoCompressed(videoId, {
+    const updated = markVideoCompressed(videoId, userId, {
       filename: outputName,
       mimeType: "video/mp4",
       sizeBytes: outputStat.size,

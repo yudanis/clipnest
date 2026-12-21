@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import {
-  AUTHOR_MAX_LENGTH,
   COMMENT_MAX_LENGTH,
   DESCRIPTION_MAX_LENGTH,
   TITLE_MAX_LENGTH,
@@ -38,12 +37,6 @@ export function normalizeTitle(value: unknown): string | null {
 export function normalizeDescription(value: unknown): string | null {
   if (typeof value !== "string") return null;
   return value.replace(/\r\n/g, "\n").trim().slice(0, DESCRIPTION_MAX_LENGTH);
-}
-
-export function normalizeAuthor(value: unknown): string {
-  if (typeof value !== "string") return "You";
-  const author = value.replace(/\s+/g, " ").trim().slice(0, AUTHOR_MAX_LENGTH);
-  return author || "You";
 }
 
 export function normalizeCommentBody(value: unknown): string | null {

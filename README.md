@@ -2,12 +2,14 @@
 
 A calm, self-hosted video workspace in the spirit of Loom. Record your screen, your camera, or your screen with a camera bubble, then organize everything in a local library with titles, descriptions and timestamped comments.
 
-Everything stays on your machine: videos are saved as files on disk, while metadata and comments live in a small SQLite database.
+Everything stays on your machine: every account has its own private library, videos are saved as files on disk, and accounts, metadata and comments live in a small SQLite database.
 
 ![Clipnest](https://img.shields.io/badge/Next.js-16-black) ![React](https://img.shields.io/badge/React-19-149eca) ![SQLite](https://img.shields.io/badge/SQLite-local-5b3df5)
 
 ## Features
 
+- **Accounts & private libraries** — register and sign in with email and password, or **Continue with Google** when OAuth credentials are configured. Each account only sees, records, edits and comments on its own recordings; other accounts get a 404. The first account registered on a server also claims any recordings created before accounts existed.
+- **Secure sessions** — passwords are salted and hashed with scrypt, session tokens are stored hashed in SQLite, and the session cookie is `HttpOnly` + `SameSite=Lax` (plus `Secure` over HTTPS). Signing out revokes the session on the server immediately.
 - **Three recording modes**
   - **Screen + camera** — share a tab, window or full screen with a rounded camera bubble composited in the bottom-left or bottom-right corner.
   - **Screen only** — share a tab, window or full screen, with optional system/tab audio where the browser provides it.
@@ -40,7 +42,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). You will be asked to create an account or sign in before you can record or watch anything.
 
 For a production build:
 
@@ -48,6 +50,11 @@ For a production build:
 npm run build
 npm start
 ```
+
+### First steps
+
+1. Open Clipnest and choose **Create an account** (name, email, password of at least 8 characters), or **Continue with Google** if Google sign-in is configured.
+2. If this server had recordings before accounts were added, the **first account registered claims those legacy recordings** so nothing is lost. Later accounts start with an empty library.
 
 ### First recording
 
@@ -86,13 +93,53 @@ When you press **Save to library**, the browser's raw recording (usually a large
 - Already-stored videos show a **Compress video** button in the Share & manage panel. The Details panel shows the current format (for example `WebM` vs `MP4 · H.264`) and file size.
 - ffmpeg runs locally; nothing is uploaded to an external service. Long videos can take a while to re-encode.
 
+## Accounts & Google sign-in
+
+Clipnest ships with built-in email/password accounts and optional Google OAuth. No extra npm packages are needed.
+
+### Email & password
+
+- Registration requires a name, a valid email address and a password of at least 8 characters.
+- Sessions last 30 days and are revoked on sign-out.
+- Passwords and session tokens are never stored in plain text.
+- There is no password-reset email flow yet; if you forget a password, register another account or reset it directly in `clipnest.db`.
+
+### Enable "Continue with Google"
+
+The Google button uses OAuth 2.0 Authorization Code flow with PKCE and requests only `openid email profile` — it signs you in with your Google/Gmail address and reads your basic profile (name, email, avatar). Clipnest does **not** request Gmail mailbox access or store Google access/refresh tokens.
+
+1. Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials) and pick or create a project.
+2. Configure the OAuth consent screen (External or Internal) with the scopes `openid`, `email`, `profile`. While the app is in **Testing**, add the Google accounts you want to allow as test users.
+3. Click **Create credentials → OAuth client ID → Web application**.
+4. Under **Authorized redirect URIs**, add exactly:
+   - `http://localhost:3000/api/auth/google/callback` for local development
+   - plus `https://your-domain.example/api/auth/google/callback` for each deployed origin
+5. Put the client ID and secret in `.env.local` (or your deployment's environment):
+
+```bash
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+6. Restart Clipnest. The **Continue with Google** button on `/login` and `/register` becomes active. If it is not configured, the button stays disabled and the login page explains what is missing.
+
+If Clipnest is reached through a different host, port or reverse proxy, set the public origin too so the redirect URI matches Google Console:
+
+```bash
+CLIPNEST_APP_URL=https://your-domain.example
+# or override just the callback:
+GOOGLE_REDIRECT_URI=https://your-domain.example/api/auth/google/callback
+```
+
+If someone signs in with Google using the same email as an existing password account, the two are linked automatically. Accounts are keyed by Google's stable `sub` claim, and unverified Google emails are rejected.
+
 ## Data & storage
 
 By default Clipnest writes to `./data` inside the project:
 
 ```
 data/
-  clipnest.db        SQLite database (videos + comments)
+  clipnest.db        SQLite database (users, sessions, videos, comments)
   uploads/           recorded WebM/MP4 files
   thumbnails/        poster frames
 ```
@@ -106,7 +153,10 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 
 - Recordings are limited to **4 GB** each.
 - To back up, stop the server and copy the whole data directory (or let SQLite's WAL checkpoint first by stopping it).
-- **There is no authentication.** Anyone who can reach the server can watch, edit, comment on, and delete recordings. Run it locally, or put it behind your own auth/reverse proxy before exposing it to a network you don't fully trust. A copied video link works for anyone who can open it.
+- **Authentication is required.** Pages redirect to `/login`; every `/api/videos/**` endpoint (including streams and thumbnails) returns `401` without a valid session and `404` when a recording belongs to another account.
+- **Libraries are private per account.** A copied video URL only works while signed in as the account that owns that recording. There are no public share links or team workspaces yet.
+- **Legacy data:** recordings created before accounts existed have `user_id = NULL` until the first account is registered on that database; that first account claims them automatically in the same transaction as its creation. Back up `data/` before upgrading if you want an extra safety copy.
+- **Deployment:** serve Clipnest over HTTPS (the session cookie automatically gains `Secure` behind an HTTPS reverse proxy). Set `CLIPNEST_APP_URL` / `GOOGLE_REDIRECT_URI` to your public origin when using Google sign-in. Session tokens are stored hashed in SQLite, so treat `data/clipnest.db` as sensitive.
 
 ## Scripts
 
@@ -121,10 +171,11 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 
 | Area | Files | Notes |
 | --- | --- | --- |
-| Pages | `app/page.tsx`, `app/record/page.tsx`, `app/videos/[id]/page.tsx` | Server components fetch from SQLite; client components handle interaction |
+| Pages | `app/page.tsx`, `app/record/page.tsx`, `app/videos/[id]/page.tsx`, `app/login/page.tsx`, `app/register/page.tsx` | Server components require a session and fetch only that user's data; client components handle interaction |
+| Accounts | `lib/auth.ts`, `lib/google-oauth.ts`, `app/api/auth/**`, `components/auth-form.tsx` | scrypt password hashes, hashed session tokens in SQLite, HttpOnly cookies, registration/login/logout, Google OAuth 2.0 + PKCE |
 | Recording | `components/record-studio.tsx`, `lib/media.ts` | `getUserMedia` + `getDisplayMedia` + `MediaRecorder`; screen + camera is drawn to a canvas at up to 1920 px wide and 30 fps; audio tracks are mixed with Web Audio |
 | Playback | `app/api/videos/[id]/stream/route.ts` | Streams files from disk with `Range`/`206` support and an optional `?download=1` attachment |
-| Metadata | `lib/db.ts`, `lib/videos.ts`, `app/api/videos/**` | `better-sqlite3` with WAL mode and foreign keys; uploads stream directly to disk |
+| Metadata | `lib/db.ts`, `lib/videos.ts`, `app/api/videos/**` | `better-sqlite3` with WAL mode and foreign keys; every video query is scoped to the signed-in user; uploads stream directly to disk |
 | UI | `components/**`, `app/globals.css` | Custom CSS design tokens; fonts are bundled locally via `@fontsource` |
 
 ### Format notes
@@ -136,9 +187,11 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 
 ## Known limitations / next steps
 
-- Single workspace, no user accounts, teams, roles or private/public visibility levels.
+- No public share links, team workspaces, roles or private/public visibility levels yet — libraries are strictly per-account.
+- No password reset flow, email verification for password accounts, two-factor auth, or Gmail API access (Google sign-in only reads basic profile/email).
+- No account deletion UI; deleting rows from `users` cascades to that user's sessions and videos, but remove their files in `data/uploads/` and `data/thumbnails/` manually if needed.
 - No trimming, editing, transcription, or upload of existing video files yet.
 - No threaded comments or @mentions.
 - Screen + camera compositing runs on an HTML canvas in the page; in a background tab, the camera bubble can update less smoothly than the shared screen. Keeping the tab visible (or recording on a second monitor) gives the smoothest result.
 - Storage is local disk only; swap the storage helpers for S3/R2/etc. if you want to deploy it as a hosted service.
-- For public deployments, add authentication, CSRF protection and HTTPS, and consider a reverse-proxy upload size limit above 4 GB.
+- For public deployments, put Clipnest behind HTTPS and consider a reverse-proxy upload size limit above 4 GB. Sessions use `SameSite=Lax` cookies and JSON-only mutating endpoints; add a CSRF token layer if you need stricter cross-site protections.

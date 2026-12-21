@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, normalizeDescription, normalizeTitle } from "@/lib/api-utils";
+import { getCurrentUser } from "@/lib/auth";
 import { deleteVideo, getVideo, listComments, updateVideo } from "@/lib/videos";
 
 export const runtime = "nodejs";
@@ -8,13 +9,19 @@ export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
-  const video = getVideo(id);
+  const video = getVideo(id, user.id);
   if (!video) return jsonError("Recording not found.", 404);
-  return NextResponse.json({ video, comments: listComments(id) });
+  return NextResponse.json({ video, comments: listComments(id, user.id) ?? [] });
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
 
   let payload: unknown;
@@ -44,14 +51,17 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     return jsonError("Nothing to update.", 400);
   }
 
-  const video = updateVideo(id, changes);
+  const video = updateVideo(id, user.id, changes);
   if (!video) return jsonError("Recording not found.", 404);
   return NextResponse.json({ video });
 }
 
 export async function DELETE(_request: NextRequest, { params }: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const { id } = await params;
-  const deleted = await deleteVideo(id);
+  const deleted = await deleteVideo(id, user.id);
   if (!deleted) return jsonError("Recording not found.", 404);
   return NextResponse.json({ ok: true });
 }

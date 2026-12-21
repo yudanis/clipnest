@@ -7,7 +7,6 @@ import type { Comment, Video, VideoSource } from "./types";
 export const TITLE_MAX_LENGTH = 140;
 export const DESCRIPTION_MAX_LENGTH = 2000;
 export const COMMENT_MAX_LENGTH = 2000;
-export const AUTHOR_MAX_LENGTH = 60;
 
 type VideoRow = {
   id: string;
@@ -70,16 +69,27 @@ const videoSelect = `
   FROM videos v
 `;
 
+function ownsVideo(videoId: string, userId: string): boolean {
+  const row = db
+    .prepare("SELECT 1 AS found FROM videos WHERE id = ? AND user_id = ?")
+    .get(videoId, userId) as { found: number } | undefined;
+  return Boolean(row);
+}
+
 export function createId(prefix = ""): string {
   return `${prefix}${randomBytes(8).toString("hex")}`;
 }
 
-export function listVideos(query = ""): Video[] {
+export function listVideos(userId: string, query = ""): Video[] {
   const search = query.trim();
   if (!search) {
     const rows = db
-      .prepare(`${videoSelect} ORDER BY v.created_at DESC, v.rowid DESC`)
-      .all() as VideoRow[];
+      .prepare(
+        `${videoSelect}
+         WHERE v.user_id = ?
+         ORDER BY v.created_at DESC, v.rowid DESC`,
+      )
+      .all(userId) as VideoRow[];
     return rows.map(mapVideo);
   }
 
@@ -88,23 +98,31 @@ export function listVideos(query = ""): Video[] {
   const rows = db
     .prepare(
       `${videoSelect}
-       WHERE v.title LIKE ? ESCAPE '\\'
-          OR v.description LIKE ? ESCAPE '\\'
+       WHERE v.user_id = ?
+         AND (
+           v.title LIKE ? ESCAPE '\\'
+           OR v.description LIKE ? ESCAPE '\\'
+         )
        ORDER BY v.created_at DESC, v.rowid DESC`,
     )
-    .all(pattern, pattern) as VideoRow[];
+    .all(userId, pattern, pattern) as VideoRow[];
   return rows.map(mapVideo);
 }
 
-export function getVideo(id: string): Video | null {
-  const row = db.prepare(`${videoSelect} WHERE v.id = ?`).get(id) as VideoRow | undefined;
+/** Returns the recording only when it belongs to the given user. */
+export function getVideo(id: string, userId: string): Video | null {
+  const row = db
+    .prepare(`${videoSelect} WHERE v.id = ? AND v.user_id = ?`)
+    .get(id, userId) as VideoRow | undefined;
   return row ? mapVideo(row) : null;
 }
 
-export function getVideoSource(id: string): VideoSource | null {
+export function getVideoSource(id: string, userId: string): VideoSource | null {
   const row = db
-    .prepare("SELECT id, title, filename, mime_type FROM videos WHERE id = ?")
-    .get(id) as
+    .prepare(
+      "SELECT id, title, filename, mime_type FROM videos WHERE id = ? AND user_id = ?",
+    )
+    .get(id, userId) as
     | { id: string; title: string; filename: string; mime_type: string }
     | undefined;
   if (!row) return null;
@@ -121,6 +139,7 @@ export function getThumbnailFilePath(id: string): string {
 
 type CreateVideoInput = {
   id: string;
+  userId: string;
   title: string;
   description: string;
   filename: string;
@@ -133,10 +152,11 @@ export function createVideo(input: CreateVideoInput): Video {
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO videos
-      (id, title, description, filename, mime_type, size_bytes, duration_ms, views, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      (id, user_id, title, description, filename, mime_type, size_bytes, duration_ms, views, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   ).run(
     input.id,
+    input.userId,
     input.title,
     input.description,
     input.filename,
@@ -147,36 +167,35 @@ export function createVideo(input: CreateVideoInput): Video {
     now,
   );
 
-  const video = getVideo(input.id);
+  const video = getVideo(input.id, input.userId);
   if (!video) throw new Error("Failed to load the video after creating it.");
   return video;
 }
 
 export function updateVideo(
   id: string,
+  userId: string,
   changes: { title?: string; description?: string },
 ): Video | null {
-  const existing = getVideo(id);
+  const existing = getVideo(id, userId);
   if (!existing) return null;
 
   const title = changes.title ?? existing.title;
   const description = changes.description ?? existing.description;
-  db.prepare("UPDATE videos SET title = ?, description = ?, updated_at = ? WHERE id = ?").run(
-    title,
-    description,
-    new Date().toISOString(),
-    id,
-  );
-  return getVideo(id);
+  db.prepare(
+    "UPDATE videos SET title = ?, description = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+  ).run(title, description, new Date().toISOString(), id, userId);
+  return getVideo(id, userId);
 }
 
-export async function deleteVideo(id: string): Promise<boolean> {
+export async function deleteVideo(id: string, userId: string): Promise<boolean> {
   const row = db
-    .prepare("SELECT filename, thumbnail_filename FROM videos WHERE id = ?")
-    .get(id) as { filename: string; thumbnail_filename: string | null } | undefined;
+    .prepare("SELECT filename, thumbnail_filename FROM videos WHERE id = ? AND user_id = ?")
+    .get(id, userId) as { filename: string; thumbnail_filename: string | null } | undefined;
   if (!row) return false;
 
-  db.prepare("DELETE FROM videos WHERE id = ?").run(id);
+  const result = db.prepare("DELETE FROM videos WHERE id = ? AND user_id = ?").run(id, userId);
+  if (result.changes === 0) return false;
 
   await Promise.allSettled([
     fs.unlink(getVideoFilePath(row.filename)),
@@ -188,37 +207,41 @@ export async function deleteVideo(id: string): Promise<boolean> {
   return true;
 }
 
-export function incrementViews(id: string): number | null {
-  const result = db.prepare("UPDATE videos SET views = views + 1 WHERE id = ?").run(id);
+export function incrementViews(id: string, userId: string): number | null {
+  const result = db
+    .prepare("UPDATE videos SET views = views + 1 WHERE id = ? AND user_id = ?")
+    .run(id, userId);
   if (result.changes === 0) return null;
-  const row = db.prepare("SELECT views FROM videos WHERE id = ?").get(id) as
-    | { views: number }
-    | undefined;
+  const row = db
+    .prepare("SELECT views FROM videos WHERE id = ? AND user_id = ?")
+    .get(id, userId) as { views: number } | undefined;
   return row?.views ?? null;
 }
 
 export function markVideoCompressed(
   id: string,
+  userId: string,
   file: { filename: string; mimeType: string; sizeBytes: number },
 ): Video | null {
   const result = db
     .prepare(
       `UPDATE videos
        SET filename = ?, mime_type = ?, size_bytes = ?, is_compressed = 1, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND user_id = ?`,
     )
-    .run(file.filename, file.mimeType, file.sizeBytes, new Date().toISOString(), id);
-  return result.changes > 0 ? getVideo(id) : null;
+    .run(file.filename, file.mimeType, file.sizeBytes, new Date().toISOString(), id, userId);
+  return result.changes > 0 ? getVideo(id, userId) : null;
 }
 
-export function setThumbnail(id: string, filename: string): boolean {
+export function setThumbnail(id: string, userId: string, filename: string): boolean {
   const result = db
-    .prepare("UPDATE videos SET thumbnail_filename = ? WHERE id = ?")
-    .run(filename, id);
+    .prepare("UPDATE videos SET thumbnail_filename = ? WHERE id = ? AND user_id = ?")
+    .run(filename, id, userId);
   return result.changes > 0;
 }
 
-export function listComments(videoId: string): Comment[] {
+export function listComments(videoId: string, userId: string): Comment[] | null {
+  if (!ownsVideo(videoId, userId)) return null;
   const rows = db
     .prepare(
       `SELECT id, video_id, author, body, timestamp_ms, created_at
@@ -232,21 +255,27 @@ export function listComments(videoId: string): Comment[] {
 
 export function addComment(input: {
   videoId: string;
+  userId: string;
   author: string;
   body: string;
   timestampMs: number | null;
 }): Comment | null {
-  const exists = db.prepare("SELECT 1 AS found FROM videos WHERE id = ?").get(input.videoId) as
-    | { found: number }
-    | undefined;
-  if (!exists) return null;
+  if (!ownsVideo(input.videoId, input.userId)) return null;
 
   const id = createId("c_");
   const createdAt = new Date().toISOString();
   db.prepare(
-    `INSERT INTO comments (id, video_id, author, body, timestamp_ms, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(id, input.videoId, input.author, input.body, input.timestampMs, createdAt);
+    `INSERT INTO comments (id, video_id, user_id, author, body, timestamp_ms, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.videoId,
+    input.userId,
+    input.author,
+    input.body,
+    input.timestampMs,
+    createdAt,
+  );
 
   return {
     id,
@@ -258,9 +287,16 @@ export function addComment(input: {
   };
 }
 
-export function deleteComment(videoId: string, commentId: string): boolean {
+export function deleteComment(videoId: string, commentId: string, userId: string): boolean {
   const result = db
-    .prepare("DELETE FROM comments WHERE id = ? AND video_id = ?")
-    .run(commentId, videoId);
+    .prepare(
+      `DELETE FROM comments
+       WHERE id = ?
+         AND video_id = ?
+         AND EXISTS (
+           SELECT 1 FROM videos v WHERE v.id = comments.video_id AND v.user_id = ?
+         )`,
+    )
+    .run(commentId, videoId, userId);
   return result.changes > 0;
 }

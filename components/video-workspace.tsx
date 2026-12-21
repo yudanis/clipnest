@@ -39,11 +39,12 @@ import { gradientForId } from "./video-card";
 type VideoWorkspaceProps = {
   video: Video;
   comments: Comment[];
+  viewerName: string;
 };
 
 type CopyState = "idle" | "copied" | "error";
 
-export function VideoWorkspace({ video, comments: initialComments }: VideoWorkspaceProps) {
+export function VideoWorkspace({ video, comments: initialComments, viewerName }: VideoWorkspaceProps) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -444,6 +445,7 @@ export function VideoWorkspace({ video, comments: initialComments }: VideoWorksp
             <CommentsSection
               videoId={current.id}
               comments={comments}
+              viewerName={viewerName}
               currentTimeMs={currentTimeMs}
               onSeek={handleSeek}
               onCommentAdded={handleCommentAdded}
@@ -575,7 +577,7 @@ export function VideoWorkspace({ video, comments: initialComments }: VideoWorksp
               ) : null}
               <p className="side-hint">
                 <Link2 size={14} aria-hidden="true" />
-                Anyone who can open this link can watch and comment.
+                Only you can open this link while signed in to your account.
               </p>
             </section>
 

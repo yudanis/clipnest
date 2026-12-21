@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Clock, LoaderCircle, MessageCircle, Send, Trash2 } from "lucide-react";
 import { formatDuration, formatRelativeDate, getInitials } from "@/lib/format";
 import type { Comment } from "@/lib/types";
@@ -8,6 +8,7 @@ import type { Comment } from "@/lib/types";
 type CommentsSectionProps = {
   videoId: string;
   comments: Comment[];
+  viewerName: string;
   currentTimeMs: number;
   onSeek: (timestampMs: number) => void;
   onCommentAdded: (comment: Comment) => void;
@@ -27,26 +28,17 @@ function toneForAuthor(name: string): (typeof AVATAR_TONES)[number] {
 export function CommentsSection({
   videoId,
   comments,
+  viewerName,
   currentTimeMs,
   onSeek,
   onCommentAdded,
   onCommentRemoved,
 }: CommentsSectionProps) {
   const [body, setBody] = useState("");
-  const [author, setAuthor] = useState("You");
   const [attachTimestamp, setAttachTimestamp] = useState(true);
   const [posting, setPosting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem("clipnest:author");
-      if (stored && stored.trim()) setAuthor(stored.trim().slice(0, 60));
-    } catch {
-      // Local storage can be unavailable in private modes; the default name still works.
-    }
-  }, []);
 
   const canAttachTimestamp = currentTimeMs >= 1000;
   const timestampToAttach =
@@ -56,16 +48,6 @@ export function CommentsSection({
     () => [...comments].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [comments],
   );
-
-  const handleAuthorChange = (value: string) => {
-    const next = value.slice(0, 60);
-    setAuthor(next);
-    try {
-      window.localStorage.setItem("clipnest:author", next);
-    } catch {
-      // Ignore storage failures; the comment still posts with the typed name.
-    }
-  };
 
   const submitComment = async () => {
     const trimmed = body.trim();
@@ -79,7 +61,6 @@ export function CommentsSection({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           body: trimmed,
-          author: author.trim() || "You",
           timestampMs: timestampToAttach,
         }),
       });
@@ -153,7 +134,7 @@ export function CommentsSection({
 
       <form className="composer" onSubmit={handleSubmit}>
         <div className="composer-avatar" aria-hidden="true">
-          {getInitials(author || "You")}
+          {getInitials(viewerName || "You")}
         </div>
         <div className="composer-main">
           <label className="sr-only" htmlFor="comment-body">
@@ -187,17 +168,9 @@ export function CommentsSection({
                   at {formatDuration(currentTimeMs)}
                 </button>
               ) : null}
-              <label className="author-field">
-                <span className="author-label">Comment as</span>
-                <input
-                  type="text"
-                  value={author}
-                  onChange={(event) => handleAuthorChange(event.target.value)}
-                  placeholder="Your name"
-                  maxLength={60}
-                  aria-label="Comment as"
-                />
-              </label>
+              <span className="composer-identity">
+                Commenting as <strong>{viewerName || "You"}</strong>
+              </span>
             </div>
             <button
               type="submit"

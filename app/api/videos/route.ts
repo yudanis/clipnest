@@ -12,6 +12,7 @@ import {
   normalizeDescription,
   normalizeTitle,
 } from "@/lib/api-utils";
+import { getCurrentUser } from "@/lib/auth";
 import { optimizeStoredVideo } from "@/lib/compress";
 import {
   createId,
@@ -26,11 +27,17 @@ export const dynamic = "force-dynamic";
 class UploadTooLargeError extends Error {}
 
 export async function GET(request: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const query = request.nextUrl.searchParams.get("q") ?? "";
-  return NextResponse.json({ videos: listVideos(query) });
+  return NextResponse.json({ videos: listVideos(user.id, query) });
 }
 
 export async function POST(request: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return jsonError("Please sign in to continue.", 401);
+
   const title = normalizeTitle(decodeHeader(request.headers.get("x-video-title")));
   if (!title) return jsonError("A title is required.", 400);
 
@@ -92,6 +99,7 @@ export async function POST(request: NextRequest) {
   try {
     let video = createVideo({
       id,
+      userId: user.id,
       title,
       description,
       filename,
@@ -103,7 +111,7 @@ export async function POST(request: NextRequest) {
     // Compress to H.264/AAC MP4 when ffmpeg is available. Anything that goes wrong here
     // (missing ffmpeg, huge clip, ffmpeg error) leaves the original recording untouched.
     try {
-      const optimized = await optimizeStoredVideo(video.id, { auto: true });
+      const optimized = await optimizeStoredVideo(video.id, { auto: true, userId: user.id });
       if (optimized) video = optimized.video;
     } catch (compressionError) {
       console.error(

@@ -130,7 +130,7 @@ export function Library({ initialVideos }: LibraryProps) {
             </h1>
             <p className="hero-sub">
               Capture your screen or camera, add a title and notes, then collect timestamped
-              feedback — all in one calm, local library.
+              feedback — all in one calm, private library.
             </p>
             <div className="hero-actions">
               <Link href="/record" className="btn btn-primary btn-lg">
@@ -169,7 +169,7 @@ export function Library({ initialVideos }: LibraryProps) {
             </div>
             <p className="hero-panel-note">
               <HardDrive size={15} aria-hidden="true" />
-              Videos and comments are saved privately on this machine.
+              Videos and comments are saved privately to your account.
             </p>
           </aside>
         </section>

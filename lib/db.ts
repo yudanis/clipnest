@@ -20,8 +20,32 @@ function createDatabase(): Database.Database {
   database.pragma("busy_timeout = 5000");
 
   database.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name TEXT NOT NULL,
+      password_hash TEXT,
+      google_sub TEXT UNIQUE,
+      avatar_url TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sessions_user
+      ON sessions (user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires
+      ON sessions (expires_at);
+
     CREATE TABLE IF NOT EXISTS videos (
       id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       filename TEXT NOT NULL,
@@ -38,6 +62,7 @@ function createDatabase(): Database.Database {
     CREATE TABLE IF NOT EXISTS comments (
       id TEXT PRIMARY KEY,
       video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       author TEXT NOT NULL DEFAULT 'You',
       body TEXT NOT NULL,
       timestamp_ms INTEGER,
@@ -53,11 +78,27 @@ function createDatabase(): Database.Database {
   return database;
 }
 
+function hasColumn(database: Database.Database, table: string, column: string): boolean {
+  const columns = database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return columns.some((entry) => entry.name === column);
+}
+
 function migrateDatabase(database: Database.Database): void {
-  const columns = database.prepare("PRAGMA table_info(videos)").all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "is_compressed")) {
+  // Databases created before accounts existed keep their rows with a NULL user_id.
+  // The first account registered on this server claims those legacy recordings.
+  if (!hasColumn(database, "videos", "is_compressed")) {
     database.exec("ALTER TABLE videos ADD COLUMN is_compressed INTEGER NOT NULL DEFAULT 0");
   }
+  if (!hasColumn(database, "videos", "user_id")) {
+    database.exec("ALTER TABLE videos ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE CASCADE");
+  }
+  if (!hasColumn(database, "comments", "user_id")) {
+    database.exec("ALTER TABLE comments ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL");
+  }
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_videos_user_created
+      ON videos (user_id, created_at DESC);
+  `);
 }
 
 const globalForDatabase = globalThis as typeof globalThis & {
