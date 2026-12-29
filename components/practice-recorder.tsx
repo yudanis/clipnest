@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CircleAlert,
   Cloud,
+  HardDrive,
   Info,
   LoaderCircle,
   Mic,
@@ -51,6 +52,7 @@ type PracticeRecorderProps = {
     InterviewQuestion,
     "id" | "slug" | "title" | "prompt" | "timeGuideSeconds"
   >;
+  driveReady: boolean;
   driveEmail: string | null;
   nextPath: string;
 };
@@ -58,7 +60,12 @@ type PracticeRecorderProps = {
 const LIVE_PHASES: PracticePhase[] = ["preview", "recording", "paused", "stopping"];
 const COUNTING_PHASES: PracticePhase[] = ["recording", "paused", "stopping"];
 
-export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRecorderProps) {
+export function PracticeRecorder({
+  question,
+  driveReady,
+  driveEmail,
+  nextPath,
+}: PracticeRecorderProps) {
   const router = useRouter();
 
   const [phase, setPhase] = useState<PracticePhase>("idle");
@@ -493,6 +500,7 @@ export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRec
   const showLiveVideo = Boolean(liveStream) && LIVE_PHASES.includes(phase);
   const showReview = (phase === "review" || phase === "saving") && Boolean(recorded);
   const saving = phase === "saving";
+  const savingLabel = driveReady ? "Saving to Google Drive…" : "Saving…";
 
   return (
     <section className="practice-recorder card" aria-labelledby="practice-recorder-heading">
@@ -632,7 +640,7 @@ export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRec
             />
             <span className="review-ribbon">
               <CheckCircle2 size={15} aria-hidden="true" />
-              {saving ? "Saving to Google Drive…" : "Watch it back before saving"}
+              {saving ? savingLabel : "Watch it back before saving"}
             </span>
           </>
         ) : null}
@@ -709,10 +717,23 @@ export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRec
           </div>
 
           <p className="save-destination">
-            <Cloud size={15} aria-hidden="true" />
+            {driveReady ? (
+              <Cloud size={15} aria-hidden="true" />
+            ) : (
+              <HardDrive size={15} aria-hidden="true" />
+            )}
             <span>
-              Saves to your Google Drive{driveEmail ? ` (${driveEmail})` : ""} after a quick
-              compression pass. You can save another attempt whenever you like.
+              {driveReady ? (
+                <>
+                  Saves to your Google Drive{driveEmail ? ` (${driveEmail})` : ""} after a quick
+                  compression pass. You can save another attempt whenever you like.
+                </>
+              ) : (
+                <>
+                  Saved privately on this server after a quick compression pass. When you connect
+                  Google Drive, Clipnest moves your answers into your Drive automatically.
+                </>
+              )}
             </span>
           </p>
 
@@ -743,7 +764,7 @@ export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRec
               ) : (
                 <Check size={19} aria-hidden="true" />
               )}
-              {saving ? "Saving to Google Drive…" : "Save attempt"}
+              {saving ? savingLabel : "Save attempt"}
             </button>
             <button
               type="button"
@@ -758,7 +779,11 @@ export function PracticeRecorder({ question, driveEmail, nextPath }: PracticeRec
           {saving ? (
             <p className="practice-recorder-hint">
               <LoaderCircle size={15} className="spin" aria-hidden="true" />
-              <span>Compressing and uploading your answer — keep this tab open for a moment.</span>
+              <span>
+                {driveReady
+                  ? "Compressing and uploading your answer — keep this tab open for a moment."
+                  : "Compressing and saving your answer — keep this tab open for a moment."}
+              </span>
             </p>
           ) : null}
         </div>

@@ -6,7 +6,7 @@ import {
   normalizeTitle,
 } from "@/lib/api-utils";
 import { getCurrentUser } from "@/lib/auth";
-import { saveRecordingToDrive } from "@/lib/recording-upload";
+import { saveRecording } from "@/lib/recording-upload";
 import { listVideos } from "@/lib/videos";
 
 export const runtime = "nodejs";
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     ? Math.max(0, Math.min(Math.round(rawDuration), 24 * 60 * 60 * 1000))
     : 0;
 
-  const result = await saveRecordingToDrive({
+  const result = await saveRecording({
     request,
     userId: user.id,
     title,

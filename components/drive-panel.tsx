@@ -19,6 +19,8 @@ type DrivePanelProps = {
   initialStatus: DriveStatus;
   initialNotice: DriveNotice | null;
   nextPath?: string;
+  /** Practice keeps working without Drive, so its copy shouldn't say recording is blocked. */
+  purpose?: "library" | "practice";
 };
 
 function setupTextFor(status: DriveStatus): string {
@@ -37,7 +39,9 @@ export function DrivePanel({
   initialStatus,
   initialNotice,
   nextPath = "/",
+  purpose = "library",
 }: DrivePanelProps) {
+  const isPractice = purpose === "practice";
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [notice, setNotice] = useState<DriveNotice | null>(initialNotice);
@@ -125,7 +129,10 @@ export function DrivePanel({
       <>
         Clipnest can&apos;t reach your Google Drive right now, so recordings stored there won&apos;t
         play or save until you reconnect
-        {status.googleEmail ? ` (${status.googleEmail})` : ""}. New recordings are paused.
+        {status.googleEmail ? ` (${status.googleEmail})` : ""}.{" "}
+        {isPractice
+          ? "New practice answers are saved on this server until you reconnect."
+          : "New recordings are paused."}
         {existingLocal > 0
           ? ` ${existingLocal} ${existingLocal === 1 ? "recording is" : "recordings are"} still safely on this server and will move once you reconnect.`
           : ""}
@@ -141,27 +148,31 @@ export function DrivePanel({
             Signed in as <strong>{status.googleEmail}</strong>.{" "}
           </>
         ) : null}
-        New recordings are saved to a private “Clipnest” folder in this Google Drive. Playback,
-        downloads and thumbnails still go through Clipnest and stay private to your account.
+        {isPractice ? "New practice answers" : "New recordings"} are saved to a private “Clipnest”
+        folder in this Google Drive. Playback, downloads and thumbnails still go through Clipnest
+        and stay private to your account.
       </>
     );
   } else if (!status.configured) {
     title = "Google Drive isn't configured yet";
     text = (
       <>
-        Clipnest stores new recordings in each user&apos;s own Google Drive, but this server is
-        missing some setup: {setupTextFor(status)}
+        {isPractice
+          ? "Practice answers are saved privately on this server. To also keep them in your own Google Drive, this server is missing some setup:"
+          : "Clipnest stores new recordings in each user's own Google Drive, but this server is missing some setup:"}{" "}
+        {setupTextFor(status)}
         {existingLocal > 0
           ? ` ${existingLocal} existing ${existingLocal === 1 ? "recording stays" : "recordings stay"} on this server until Drive is available.`
           : ""}
       </>
     );
   } else {
-    title = "Connect Google Drive to record";
+    title = isPractice ? "Connect Google Drive to sync answers" : "Connect Google Drive to record";
     text = (
       <>
-        Each account keeps its recordings in its own Google Drive, using that account&apos;s
-        storage. Connect once and Clipnest creates a private “Clipnest” folder there.
+        {isPractice
+          ? "Practice works without Google Drive — answers are saved privately on this server. Connect once and Clipnest creates a private “Clipnest” folder in your Drive and moves your answers there automatically."
+          : "Each account keeps its recordings in its own Google Drive, using that account's storage. Connect once and Clipnest creates a private “Clipnest” folder there."}
         {existingLocal > 0
           ? ` Your ${existingLocal} existing ${existingLocal === 1 ? "recording" : "recordings"} will be moved to Google Drive automatically.`
           : ""}

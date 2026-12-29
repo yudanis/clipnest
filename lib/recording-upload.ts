@@ -31,6 +31,12 @@ export type SaveRecordingInput = {
   title: string;
   description: string;
   durationMs: number;
+  /**
+   * When true, the recording is kept on local disk if the user has no usable Drive connection.
+   * It is moved into their Drive automatically when they connect one. The library requires
+   * Drive for new recordings; interview practice works either way.
+   */
+  allowLocalFallback?: boolean;
 };
 
 export type SaveRecordingResult =
@@ -38,13 +44,12 @@ export type SaveRecordingResult =
   | { ok: false; response: NextResponse };
 
 /**
- * Receives a raw recording body, compresses it locally, uploads it to the user's Google Drive
- * and creates the library metadata row. Shared by the recording studio and interview practice.
+ * Receives a raw recording body, compresses it locally, then stores it in the user's Google Drive
+ * (or on local disk when allowed and Drive isn't connected) and creates the library metadata row.
+ * Shared by the recording studio and interview practice.
  */
-export async function saveRecordingToDrive(
-  input: SaveRecordingInput,
-): Promise<SaveRecordingResult> {
-  const { request, userId, title, description, durationMs } = input;
+export async function saveRecording(input: SaveRecordingInput): Promise<SaveRecordingResult> {
+  const { request, userId, title, description, durationMs, allowLocalFallback = false } = input;
 
   const mimeType = (request.headers.get("content-type") ?? "")
     .split(";")[0]
@@ -64,17 +69,17 @@ export async function saveRecordingToDrive(
     return { ok: false, response: jsonError("The recording data is missing.", 400) };
   }
 
-  // New recordings always go to the user's own Google Drive. Fail fast before reading the body
-  // so the browser keeps the recording in memory and can retry after reconnecting.
+  // Decide the destination before reading the body so the browser keeps the recording in memory
+  // and can retry (or, for practice, we can save locally).
   const connection = getDriveConnection(userId);
-  if (!connection) {
-    return { ok: false, response: driveErrorResponse(new DriveApiError("not_connected")) };
-  }
-  if (connection.status !== "connected") {
+  const driveReady = Boolean(connection && connection.status === "connected");
+  if (!driveReady && !allowLocalFallback) {
     return {
       ok: false,
       response: driveErrorResponse(
-        new DriveApiError("needs_reconnect", { message: connection.last_error || undefined }),
+        connection
+          ? new DriveApiError("needs_reconnect", { message: connection.last_error || undefined })
+          : new DriveApiError("not_connected"),
       ),
     };
   }
@@ -138,31 +143,34 @@ export async function saveRecordingToDrive(
   const finalPath = getVideoFilePath(optimized.filename);
   const localFiles = [filePath, finalPath];
 
-  let driveFileId: string;
-  try {
-    const folderId = await ensureFolderForUser(userId);
-    const uploaded = await uploadFileToDrive(userId, {
-      name: driveRecordingName(title, optimized.filename),
-      mimeType: optimized.mimeType,
-      parentId: folderId,
-      source: { type: "path", path: finalPath, size: optimized.sizeBytes },
-    });
-    driveFileId = uploaded.id;
-  } catch (error) {
-    await removeLocalFiles(localFiles);
-    if (error instanceof DriveApiError) {
-      return { ok: false, response: driveErrorResponse(error) };
+  let driveFileId: string | null = null;
+  if (driveReady) {
+    try {
+      const folderId = await ensureFolderForUser(userId);
+      const uploaded = await uploadFileToDrive(userId, {
+        name: driveRecordingName(title, optimized.filename),
+        mimeType: optimized.mimeType,
+        parentId: folderId,
+        source: { type: "path", path: finalPath, size: optimized.sizeBytes },
+      });
+      driveFileId = uploaded.id;
+    } catch (error) {
+      await removeLocalFiles(localFiles);
+      if (error instanceof DriveApiError) {
+        return { ok: false, response: driveErrorResponse(error) };
+      }
+      console.error("Failed to upload recording to Google Drive:", error);
+      return {
+        ok: false,
+        response: jsonError(
+          "The recording could not be uploaded to Google Drive. Please try again.",
+          502,
+        ),
+      };
     }
-    console.error("Failed to upload recording to Google Drive:", error);
-    return {
-      ok: false,
-      response: jsonError(
-        "The recording could not be uploaded to Google Drive. Please try again.",
-        502,
-      ),
-    };
   }
 
+  const storageProvider = driveFileId ? "drive" : "local";
   try {
     const video = createVideo({
       id,
@@ -173,21 +181,29 @@ export async function saveRecordingToDrive(
       mimeType: optimized.mimeType,
       sizeBytes: optimized.sizeBytes,
       durationMs,
-      storageProvider: "drive",
+      storageProvider,
       driveFileId,
       isCompressed: optimized.isCompressed,
     });
-    await removeLocalFiles(localFiles);
+    if (storageProvider === "local") {
+      // Keep the final recording on this server, dropping the pre-compression temp file if the
+      // optimizer produced a separate output. It will be moved to Drive when the user connects.
+      await removeLocalFiles(localFiles.filter((candidate) => candidate !== finalPath));
+    } else {
+      await removeLocalFiles(localFiles);
+    }
     return { ok: true, video };
   } catch (error) {
     console.error("Failed to save recording metadata:", error);
     await removeLocalFiles(localFiles);
-    await deleteDriveFile(userId, driveFileId).catch((cleanupError) => {
-      console.error(
-        "Could not remove orphaned Google Drive upload:",
-        cleanupError instanceof Error ? cleanupError.message : cleanupError,
-      );
-    });
+    if (driveFileId) {
+      await deleteDriveFile(userId, driveFileId).catch((cleanupError) => {
+        console.error(
+          "Could not remove orphaned Google Drive upload:",
+          cleanupError instanceof Error ? cleanupError.message : cleanupError,
+        );
+      });
+    }
     return {
       ok: false,
       response: jsonError("The recording could not be saved. Please try again.", 500),

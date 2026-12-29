@@ -104,26 +104,28 @@ export default async function PracticeQuestionPage({
 
       <div className="practice-question-layout">
         <div className="practice-question-main">
-          {ready ? (
-            <PracticeRecorder
-              key={question.id}
-              question={{
-                id: question.id,
-                slug: question.slug,
-                title: question.title,
-                prompt: question.prompt,
-                timeGuideSeconds: question.timeGuideSeconds,
-              }}
-              driveEmail={driveStatus.googleEmail}
-              nextPath={`/practice/${question.slug}`}
-            />
-          ) : (
+          <PracticeRecorder
+            key={question.id}
+            question={{
+              id: question.id,
+              slug: question.slug,
+              title: question.title,
+              prompt: question.prompt,
+              timeGuideSeconds: question.timeGuideSeconds,
+            }}
+            driveReady={ready}
+            driveEmail={driveStatus.googleEmail}
+            nextPath={`/practice/${question.slug}`}
+          />
+
+          {!ready ? (
             <DrivePanel
               initialStatus={driveStatus}
               initialNotice={driveNoticeFor(noticeCode)}
               nextPath={`/practice/${question.slug}`}
+              purpose="practice"
             />
-          )}
+          ) : null}
 
           <section className="practice-attempts-section" aria-labelledby="question-attempts-heading">
             <div className="practice-section-head">
@@ -147,9 +149,10 @@ export default async function PracticeQuestionPage({
                 <div>
                   <h3>No attempts yet</h3>
                   <p>
+                    Turn on your camera above and record your first answer
                     {ready
-                      ? "Turn on your camera above and record your first answer. You can rewatch it and leave a self-review straight afterwards."
-                      : "Connect Google Drive above to record your first answer. You can browse the rubric and question bank in the meantime."}
+                      ? ". It saves to your Google Drive and you can rewatch it and leave a self-review straight afterwards."
+                      : ". It saves privately on this server, and you can rewatch it and leave a self-review straight afterwards."}
                   </p>
                 </div>
               </div>

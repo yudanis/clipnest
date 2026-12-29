@@ -49,7 +49,7 @@ export function PracticeHub({
   driveNotice,
 }: PracticeHubProps) {
   const [category, setCategory] = useState<CategoryFilter>("All");
-  const ready = driveStatus.connected && !driveStatus.needsReconnect;
+  const driveReady = driveStatus.connected && !driveStatus.needsReconnect;
 
   const categories = useMemo(() => {
     const seen: InterviewCategory[] = [];
@@ -89,8 +89,9 @@ export function PracticeHub({
               Practice the stories <em>that get you hired.</em>
             </h1>
             <p className="hero-sub">
-              Pick a behavioral question, record a timed answer straight to your Google Drive, and
-              review it against a clear rubric. Retry until the story feels effortless.
+              Pick a behavioral question, record a timed answer, and review it against a clear
+              rubric. Answers save privately to your Google Drive when connected — or to this
+              server until you connect one. Retry until the story feels effortless.
             </p>
             <div className="hero-actions">
               {startQuestion ? (
@@ -112,7 +113,7 @@ export function PracticeHub({
               <span className="hero-panel-label">Your practice</span>
               <span className="hero-panel-status">
                 <span className="status-pulse" aria-hidden="true" />
-                {ready ? "Ready to record" : "Connect Drive to record"}
+                {driveReady ? "Stored in Google Drive" : "Stored on this server"}
               </span>
             </div>
             <div className="hero-stats">
@@ -135,12 +136,19 @@ export function PracticeHub({
               <Sparkles size={15} aria-hidden="true" />
               {stats.averageSelfRating !== null
                 ? `Your average self-rating is ${stats.averageSelfRating.toFixed(1)} / 5 across ${stats.ratedAttempts} reviewed ${stats.ratedAttempts === 1 ? "attempt" : "attempts"}.`
-                : "Answers are saved privately to your Google Drive. Rewatch each one and leave yourself a self-review."}
+                : driveReady
+                  ? "Answers are saved privately to your Google Drive. Rewatch each one and leave yourself a self-review."
+                  : "Answers are saved privately on this server. Connect Google Drive whenever you like and they move there automatically."}
             </p>
           </aside>
         </section>
 
-        <DrivePanel initialStatus={driveStatus} initialNotice={driveNotice} nextPath="/practice" />
+        <DrivePanel
+          initialStatus={driveStatus}
+          initialNotice={driveNotice}
+          nextPath="/practice"
+          purpose="practice"
+        />
 
         {recentAttempts.length > 0 ? (
           <section className="practice-section" aria-labelledby="recent-attempts-heading">

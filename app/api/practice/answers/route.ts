@@ -7,7 +7,7 @@ import {
   getQuestionBySlug,
   listPracticeAttempts,
 } from "@/lib/practice";
-import { saveRecordingToDrive } from "@/lib/recording-upload";
+import { saveRecording } from "@/lib/recording-upload";
 import { deleteVideoForUser } from "@/lib/video-actions";
 
 export const runtime = "nodejs";
@@ -52,12 +52,15 @@ export async function POST(request: NextRequest) {
     return jsonError("The practice question could not be prepared. Please try again.", 400);
   }
 
-  const saved = await saveRecordingToDrive({
+  // Practice works without Google Drive: answers fall back to local storage and move into the
+  // user's Drive automatically once they connect it.
+  const saved = await saveRecording({
     request,
     userId: user.id,
     title,
     description,
     durationMs,
+    allowLocalFallback: true,
   });
   if (!saved.ok) return saved.response;
 
