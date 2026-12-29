@@ -42,17 +42,19 @@ Every account has its own private library and its own Google Drive storage: new 
 ```bash
 cd clipnest
 nvm use            # picks Node 24 from .nvmrc (or use any Node >= 20.9)
-npm install
-npm run dev
+yarn install
+yarn dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000). You will be asked to create an account or sign in before you can record or watch anything.
 
+Clipnest uses [Yarn](https://yarnpkg.com/) (classic v1) as its package manager; `yarn.lock` pins the exact dependency versions.
+
 For a production build:
 
 ```bash
-npm run build
-npm start
+yarn build
+yarn start
 ```
 
 ### First steps
@@ -101,7 +103,7 @@ When you press **Save to library**, the browser's raw recording (usually a large
 
 ## Accounts & Google sign-in
 
-Clipnest ships with built-in email/password accounts and optional Google OAuth. No extra npm packages are needed.
+Clipnest ships with built-in email/password accounts and optional Google OAuth. No extra packages are needed.
 
 ### Email & password
 
@@ -221,7 +223,7 @@ Set `CLIPNEST_DATA_DIR` to store everything somewhere else (copy `.env.example` 
 
 ```bash
 cp .env.example .env.local   # then edit the path, or:
-CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
+CLIPNEST_DATA_DIR=/Volumes/Media/clipnest yarn start
 ```
 
 - Recordings are limited to **4 GB** each. Video bytes live in each user's Google Drive, so Drive storage limits and quotas apply per connected Google account.
@@ -235,10 +237,11 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the development server (Turbopack) |
-| `npm run build` | Create a production build |
-| `npm start` | Serve the production build |
-| `npm run typecheck` | Run `tsc --noEmit` |
+| `yarn install` | Install dependencies (or `yarn --frozen-lockfile` in CI) |
+| `yarn dev` | Start the development server (Turbopack) |
+| `yarn build` | Create a production build |
+| `yarn start` | Serve the production build |
+| `yarn typecheck` | Run `tsc --noEmit` |
 
 ## How it works
 
