@@ -3791,6 +3791,384 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
+   Google Drive panel, gate and storage indicators
+   -------------------------------------------------------------------------- */
+
+.drive-panel {
+  margin-top: 36px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.drive-panel.is-connected {
+  border-color: #cde9dc;
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(30, 158, 122, 0.09), transparent 55%),
+    var(--surface);
+}
+
+.drive-panel.is-warning {
+  border-color: #f2ddb2;
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(245, 196, 85, 0.13), transparent 55%),
+    var(--surface);
+}
+
+.drive-panel-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.drive-panel-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  color: var(--ink-soft);
+}
+
+.drive-panel.is-connected .drive-panel-icon {
+  background: var(--mint-soft);
+  color: var(--mint);
+}
+
+.drive-panel.is-warning .drive-panel-icon {
+  background: #fff3d8;
+  color: #9a6a14;
+}
+
+.drive-panel-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drive-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.drive-panel-kicker {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.drive-panel-title {
+  font-size: 1.14rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.drive-panel-text {
+  max-width: 780px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.drive-panel-text strong {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.drive-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 28px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.drive-badge.is-connected {
+  background: var(--mint-soft);
+  color: #146c53;
+}
+
+.drive-badge.is-warning {
+  background: #fff3d8;
+  color: #8a5c0d;
+}
+
+.drive-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.drive-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 560px;
+}
+
+.drive-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.drive-progress-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.drive-progress-head strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-tint);
+}
+
+.drive-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--iris), #8b74ff);
+  transition: width 0.35s ease;
+}
+
+.drive-migration {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.drive-migration p {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.drive-migration svg,
+.drive-migration.is-done svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.drive-migration.is-error {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #f3ccd0;
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: #982732;
+}
+
+.drive-migration-count {
+  padding-left: 22px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.drive-migration.is-done {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  color: #146c53;
+}
+
+.drive-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-left: 62px;
+}
+
+.drive-panel-alert {
+  position: relative;
+  padding-right: 2.2rem;
+}
+
+.drive-alert-close {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.drive-alert-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.drive-gate {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  max-width: 760px;
+  padding: 28px;
+}
+
+.drive-gate.is-warning {
+  border-color: #f2ddb2;
+}
+
+.drive-gate-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--iris-soft);
+  color: var(--iris);
+}
+
+.drive-gate.is-warning .drive-gate-icon {
+  background: #fff3d8;
+  color: #9a6a14;
+}
+
+.drive-gate-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.drive-gate-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 3vw, 2.3rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+}
+
+.drive-gate-copy p {
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+
+.drive-gate-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  font-size: 0.84rem !important;
+}
+
+.drive-gate-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.drive-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.save-destination {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.save-destination svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #8d86a0;
+}
+
+div.form-error {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.save-reconnect-link {
+  align-self: flex-start;
+}
+
+.meta-item.meta-storage {
+  color: #9c95a8;
+}
+
+.meta-item.meta-storage.is-drive {
+  color: #1d8a69;
+}
+
+@media (max-width: 720px) {
+  .drive-panel {
+    padding: 18px;
+  }
+
+  .drive-panel-main {
+    gap: 12px;
+  }
+
+  .drive-panel-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+
+  .drive-panel-actions {
+    padding-left: 0;
+  }
+
+  .drive-gate {
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+  }
+}
+
+/* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
 

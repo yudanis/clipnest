@@ -12,6 +12,8 @@ import {
   getRequestOrigin,
   GOOGLE_OAUTH_COOKIE,
   GOOGLE_OAUTH_COOKIE_PATH,
+  googleTokenUrl,
+  googleUserInfoUrl,
   isGoogleOAuthConfigured,
   parseGoogleOAuthCookie,
   safeStateEqual,
@@ -63,7 +65,7 @@ export async function GET(request: NextRequest) {
 
   let profile: GoogleProfile;
   try {
-    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    const tokenResponse = await fetch(googleTokenUrl(), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
     const tokenPayload = (await tokenResponse.json()) as { access_token?: unknown };
     if (typeof tokenPayload.access_token !== "string") return fail(request, "google_failed");
 
-    const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+    const profileResponse = await fetch(googleUserInfoUrl(), {
       headers: { Authorization: `Bearer ${tokenPayload.access_token}` },
       cache: "no-store",
     });
@@ -121,7 +123,12 @@ export async function GET(request: NextRequest) {
     setSessionCookie(response, token, request);
     return clearOAuthCookie(response, request);
   } catch (error) {
-    if (error instanceof AuthError) return fail(request, "google_account_conflict");
+    if (error instanceof AuthError) {
+      return fail(
+        request,
+        error.code === "google_drive_conflict" ? "google_drive_conflict" : "google_account_conflict",
+      );
+    }
     console.error("Google account sign-in failed:", error);
     return fail(request, "google_failed");
   }

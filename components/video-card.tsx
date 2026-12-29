@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Clock, Eye, MessageCircle, Play, Trash2 } from "lucide-react";
+import { Clock, Cloud, Eye, HardDrive, MessageCircle, Play, Trash2 } from "lucide-react";
 import { formatDuration, formatRelativeDate } from "@/lib/format";
 import type { Video } from "@/lib/types";
 
@@ -72,6 +72,27 @@ export function VideoCard({ video, onDelete }: VideoCardProps) {
             <span className="meta-item">
               <MessageCircle size={15} aria-hidden="true" />
               {video.commentCount}
+            </span>
+            <span
+              className={`meta-item meta-storage${
+                video.storageProvider === "drive" ? " is-drive" : ""
+              }`}
+              title={
+                video.storageProvider === "drive"
+                  ? "Saved in Google Drive"
+                  : "Saved on this server"
+              }
+            >
+              {video.storageProvider === "drive" ? (
+                <Cloud size={15} aria-hidden="true" />
+              ) : (
+                <HardDrive size={15} aria-hidden="true" />
+              )}
+              <span className="sr-only">
+                {video.storageProvider === "drive"
+                  ? "Saved in Google Drive"
+                  : "Saved on this server"}
+              </span>
             </span>
             <span className="meta-item meta-date">
               <Clock size={15} aria-hidden="true" />

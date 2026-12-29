@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowUpDown,
   ChevronDown,
+  Cloud,
   Film,
   HardDrive,
   Play,
@@ -13,18 +14,22 @@ import {
   Video,
   X,
 } from "lucide-react";
+import type { DriveNotice } from "@/lib/drive-notices";
 import { formatLongDuration } from "@/lib/format";
-import type { Video as VideoType } from "@/lib/types";
+import type { DriveStatus, Video as VideoType } from "@/lib/types";
 import { ConfirmDialog } from "./confirm-dialog";
+import { DrivePanel } from "./drive-panel";
 import { VideoCard } from "./video-card";
 
 type SortOption = "newest" | "oldest" | "popular";
 
 type LibraryProps = {
   initialVideos: VideoType[];
+  driveStatus: DriveStatus;
+  driveNotice: DriveNotice | null;
 };
 
-export function Library({ initialVideos }: LibraryProps) {
+export function Library({ initialVideos, driveStatus, driveNotice }: LibraryProps) {
   const [videos, setVideos] = useState<VideoType[]>(initialVideos);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortOption>("newest");
@@ -150,7 +155,9 @@ export function Library({ initialVideos }: LibraryProps) {
               <span className="hero-panel-label">At a glance</span>
               <span className="hero-panel-status">
                 <span className="status-pulse" aria-hidden="true" />
-                Ready to record
+                {driveStatus.connected && !driveStatus.needsReconnect
+                  ? "Ready to record"
+                  : "Connect Drive to record"}
               </span>
             </div>
             <div className="hero-stats">
@@ -168,11 +175,23 @@ export function Library({ initialVideos }: LibraryProps) {
               </div>
             </div>
             <p className="hero-panel-note">
-              <HardDrive size={15} aria-hidden="true" />
-              Videos and comments are saved privately to your account.
+              {driveStatus.connected && !driveStatus.needsReconnect ? (
+                <Cloud size={15} aria-hidden="true" />
+              ) : (
+                <HardDrive size={15} aria-hidden="true" />
+              )}
+              {driveStatus.connected && !driveStatus.needsReconnect
+                ? "New recordings are saved privately to your Google Drive."
+                : "Videos and comments are saved privately to your account."}
             </p>
           </aside>
         </section>
+
+        <DrivePanel
+          initialStatus={driveStatus}
+          initialNotice={driveNotice}
+          nextPath="/"
+        />
 
         <section className="library-section" id="library" aria-labelledby="library-list-heading">
           <div className="library-toolbar">
@@ -295,7 +314,9 @@ export function Library({ initialVideos }: LibraryProps) {
         title="Delete this recording?"
         description={
           pendingDelete
-            ? `“${pendingDelete.title}” and all of its comments will be permanently removed. This can't be undone.`
+            ? pendingDelete.storageProvider === "drive"
+              ? `“${pendingDelete.title}”, its Google Drive files and all of its comments will be permanently removed. This can't be undone.`
+              : `“${pendingDelete.title}” and all of its comments will be permanently removed. This can't be undone.`
             : ""
         }
         confirmLabel="Delete recording"

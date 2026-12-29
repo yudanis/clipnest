@@ -8,11 +8,13 @@ const dataDir = process.env.CLIPNEST_DATA_DIR
 
 export const uploadsDir = path.join(dataDir, "uploads");
 export const thumbnailsDir = path.join(dataDir, "thumbnails");
+export const tempDir = path.join(dataDir, "tmp");
 const databasePath = path.join(dataDir, "clipnest.db");
 
 function createDatabase(): Database.Database {
   fs.mkdirSync(uploadsDir, { recursive: true });
   fs.mkdirSync(thumbnailsDir, { recursive: true });
+  fs.mkdirSync(tempDir, { recursive: true });
 
   const database = new Database(databasePath);
   database.pragma("journal_mode = WAL");
@@ -55,6 +57,9 @@ function createDatabase(): Database.Database {
       thumbnail_filename TEXT,
       is_compressed INTEGER NOT NULL DEFAULT 0,
       views INTEGER NOT NULL DEFAULT 0,
+      storage_provider TEXT NOT NULL DEFAULT 'local',
+      drive_file_id TEXT,
+      drive_thumbnail_file_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -67,6 +72,24 @@ function createDatabase(): Database.Database {
       body TEXT NOT NULL,
       timestamp_ms INTEGER,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS drive_connections (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      google_sub TEXT NOT NULL UNIQUE,
+      google_email TEXT,
+      refresh_token_enc TEXT NOT NULL,
+      access_token_enc TEXT,
+      access_token_expires_at TEXT,
+      folder_id TEXT,
+      status TEXT NOT NULL DEFAULT 'connected',
+      last_error TEXT,
+      migration_status TEXT NOT NULL DEFAULT 'idle',
+      migration_error TEXT,
+      migration_started_at TEXT,
+      migration_finished_at TEXT,
+      connected_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_comments_video_created
@@ -95,9 +118,22 @@ function migrateDatabase(database: Database.Database): void {
   if (!hasColumn(database, "comments", "user_id")) {
     database.exec("ALTER TABLE comments ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL");
   }
+  // Recordings created before Google Drive storage existed stay on local disk until the
+  // owning account connects Drive, which moves them over automatically.
+  if (!hasColumn(database, "videos", "storage_provider")) {
+    database.exec("ALTER TABLE videos ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'local'");
+  }
+  if (!hasColumn(database, "videos", "drive_file_id")) {
+    database.exec("ALTER TABLE videos ADD COLUMN drive_file_id TEXT");
+  }
+  if (!hasColumn(database, "videos", "drive_thumbnail_file_id")) {
+    database.exec("ALTER TABLE videos ADD COLUMN drive_thumbnail_file_id TEXT");
+  }
   database.exec(`
     CREATE INDEX IF NOT EXISTS idx_videos_user_created
       ON videos (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_videos_user_storage
+      ON videos (user_id, storage_provider);
   `);
 }
 

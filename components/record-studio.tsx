@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleAlert,
+  Cloud,
   Clock,
   Film,
   HardDrive,
@@ -107,7 +108,11 @@ function StageMock() {
   );
 }
 
-export function RecordStudio() {
+type RecordStudioProps = {
+  driveEmail: string | null;
+};
+
+export function RecordStudio({ driveEmail }: RecordStudioProps) {
   const router = useRouter();
 
   const [phase, setPhase] = useState<Phase>("setup");
@@ -141,6 +146,7 @@ export function RecordStudio() {
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveNeedsDrive, setSaveNeedsDrive] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const setupCamVideoRef = useRef<HTMLVideoElement>(null);
@@ -770,6 +776,7 @@ export function RecordStudio() {
         );
         setDescription("");
         setSaveError(null);
+        setSaveNeedsDrive(false);
         setSaving(false);
         setPhase("review");
       };
@@ -882,6 +889,7 @@ export function RecordStudio() {
     setElapsedMs(0);
     setIsMuted(false);
     setSaveError(null);
+    setSaveNeedsDrive(false);
     setSaving(false);
     setFlowError(null);
     setPhase("setup");
@@ -904,6 +912,7 @@ export function RecordStudio() {
 
     setSaving(true);
     setSaveError(null);
+    setSaveNeedsDrive(false);
 
     const cleanDescription = description.trim();
     const encodedDescription = encodeURIComponent(cleanDescription);
@@ -932,8 +941,12 @@ export function RecordStudio() {
       const payload = (await response.json().catch(() => ({}))) as {
         video?: { id: string };
         error?: string;
+        code?: string;
       };
       if (!response.ok || !payload.video) {
+        if (payload.code === "needs_reconnect" || payload.code === "not_connected") {
+          setSaveNeedsDrive(true);
+        }
         throw new Error(payload.error || "The recording could not be saved. Please try again.");
       }
 
@@ -1261,7 +1274,7 @@ export function RecordStudio() {
             ) : (
               <>
                 <Info size={15} aria-hidden="true" />
-                <span>Everything is recorded right here in your browser. Nothing leaves this machine.</span>
+                <span>Everything is recorded right here in your browser. Nothing is uploaded until you save.</span>
               </>
             )}
           </div>
@@ -1537,7 +1550,7 @@ export function RecordStudio() {
                 <p className="panel-sub">
                   {phase === "paused"
                     ? "Your recording is on hold. Resume whenever you're ready."
-                    : "Pause for a breath or stop whenever you're done. Everything stays on this machine."}
+                    : "Pause for a breath or stop whenever you're done. Nothing is uploaded until you save."}
                 </p>
               </div>
 
@@ -1667,10 +1680,27 @@ export function RecordStudio() {
                 </span>
               </div>
 
+              <p className="save-destination">
+                <Cloud size={15} aria-hidden="true" />
+                <span>
+                  Saves to your Google Drive{driveEmail ? ` (${driveEmail})` : ""} after a quick
+                  compression pass.
+                </span>
+              </p>
+
               {saveError ? (
-                <p className="form-error" role="alert">
-                  {saveError}
-                </p>
+                <div className="form-error" role="alert">
+                  <p>{saveError}</p>
+                  {saveNeedsDrive ? (
+                    <a
+                      className="btn btn-secondary btn-sm save-reconnect-link"
+                      href={`/api/auth/google/drive?next=${encodeURIComponent("/record")}`}
+                    >
+                      <Cloud size={15} aria-hidden="true" />
+                      Reconnect Google Drive
+                    </a>
+                  ) : null}
+                </div>
               ) : null}
 
               <div className="review-actions">
@@ -1684,7 +1714,7 @@ export function RecordStudio() {
                   ) : (
                     <Check size={19} aria-hidden="true" />
                   )}
-                  {saving ? "Saving to library…" : "Save to library"}
+                  {saving ? "Saving to Google Drive…" : "Save to library"}
                 </button>
                 <button
                   type="button"

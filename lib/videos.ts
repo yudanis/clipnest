@@ -1,8 +1,7 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { db, thumbnailsDir, uploadsDir } from "./db";
-import type { Comment, Video, VideoSource } from "./types";
+import type { Comment, Video, VideoStorageProvider } from "./types";
 
 export const TITLE_MAX_LENGTH = 140;
 export const DESCRIPTION_MAX_LENGTH = 2000;
@@ -17,7 +16,9 @@ type VideoRow = {
   size_bytes: number;
   duration_ms: number;
   thumbnail_filename: string | null;
+  drive_thumbnail_file_id: string | null;
   is_compressed: number;
+  storage_provider: string;
   views: number;
   created_at: string;
   updated_at: string;
@@ -33,6 +34,24 @@ type CommentRow = {
   created_at: string;
 };
 
+export type VideoStorageRow = {
+  id: string;
+  title: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationMs: number;
+  thumbnailFilename: string | null;
+  driveThumbnailFileId: string | null;
+  storageProvider: VideoStorageProvider;
+  driveFileId: string | null;
+  isCompressed: boolean;
+};
+
+function normalizeProvider(value: string): VideoStorageProvider {
+  return value === "drive" ? "drive" : "local";
+}
+
 function mapVideo(row: VideoRow): Video {
   return {
     id: row.id,
@@ -41,8 +60,9 @@ function mapVideo(row: VideoRow): Video {
     mimeType: row.mime_type,
     sizeBytes: row.size_bytes,
     durationMs: row.duration_ms,
-    hasThumbnail: Boolean(row.thumbnail_filename),
+    hasThumbnail: Boolean(row.thumbnail_filename || row.drive_thumbnail_file_id),
     isCompressed: Boolean(row.is_compressed),
+    storageProvider: normalizeProvider(row.storage_provider),
     views: row.views,
     commentCount: row.comment_count,
     createdAt: row.created_at,
@@ -64,7 +84,8 @@ function mapComment(row: CommentRow): Comment {
 const videoSelect = `
   SELECT
     v.id, v.title, v.description, v.filename, v.mime_type, v.size_bytes,
-    v.duration_ms, v.thumbnail_filename, v.is_compressed, v.views, v.created_at, v.updated_at,
+    v.duration_ms, v.thumbnail_filename, v.drive_thumbnail_file_id, v.is_compressed,
+    v.storage_provider, v.views, v.created_at, v.updated_at,
     (SELECT COUNT(*) FROM comments c WHERE c.video_id = v.id) AS comment_count
   FROM videos v
 `;
@@ -117,16 +138,44 @@ export function getVideo(id: string, userId: string): Video | null {
   return row ? mapVideo(row) : null;
 }
 
-export function getVideoSource(id: string, userId: string): VideoSource | null {
+/** Owner-scoped storage details used by streaming, thumbnails, compression and deletes. */
+export function getVideoStorageRow(id: string, userId: string): VideoStorageRow | null {
   const row = db
     .prepare(
-      "SELECT id, title, filename, mime_type FROM videos WHERE id = ? AND user_id = ?",
+      `SELECT id, title, filename, mime_type, size_bytes, duration_ms, thumbnail_filename,
+              drive_thumbnail_file_id, storage_provider, drive_file_id, is_compressed
+       FROM videos
+       WHERE id = ? AND user_id = ?`,
     )
     .get(id, userId) as
-    | { id: string; title: string; filename: string; mime_type: string }
+    | {
+        id: string;
+        title: string;
+        filename: string;
+        mime_type: string;
+        size_bytes: number;
+        duration_ms: number;
+        thumbnail_filename: string | null;
+        drive_thumbnail_file_id: string | null;
+        storage_provider: string;
+        drive_file_id: string | null;
+        is_compressed: number;
+      }
     | undefined;
   if (!row) return null;
-  return { id: row.id, title: row.title, filename: row.filename, mimeType: row.mime_type };
+  return {
+    id: row.id,
+    title: row.title,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    durationMs: row.duration_ms,
+    thumbnailFilename: row.thumbnail_filename,
+    driveThumbnailFileId: row.drive_thumbnail_file_id,
+    storageProvider: normalizeProvider(row.storage_provider),
+    driveFileId: row.drive_file_id,
+    isCompressed: Boolean(row.is_compressed),
+  };
 }
 
 export function getVideoFilePath(filename: string): string {
@@ -146,14 +195,18 @@ type CreateVideoInput = {
   mimeType: string;
   sizeBytes: number;
   durationMs: number;
+  storageProvider?: VideoStorageProvider;
+  driveFileId?: string | null;
+  isCompressed?: boolean;
 };
 
 export function createVideo(input: CreateVideoInput): Video {
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO videos
-      (id, user_id, title, description, filename, mime_type, size_bytes, duration_ms, views, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      (id, user_id, title, description, filename, mime_type, size_bytes, duration_ms,
+       is_compressed, storage_provider, drive_file_id, views, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
   ).run(
     input.id,
     input.userId,
@@ -163,6 +216,9 @@ export function createVideo(input: CreateVideoInput): Video {
     input.mimeType,
     input.sizeBytes,
     input.durationMs,
+    input.isCompressed ? 1 : 0,
+    input.storageProvider ?? "local",
+    input.driveFileId ?? null,
     now,
     now,
   );
@@ -188,23 +244,24 @@ export function updateVideo(
   return getVideo(id, userId);
 }
 
-export async function deleteVideo(id: string, userId: string): Promise<boolean> {
-  const row = db
-    .prepare("SELECT filename, thumbnail_filename FROM videos WHERE id = ? AND user_id = ?")
-    .get(id, userId) as { filename: string; thumbnail_filename: string | null } | undefined;
-  if (!row) return false;
-
-  const result = db.prepare("DELETE FROM videos WHERE id = ? AND user_id = ?").run(id, userId);
-  if (result.changes === 0) return false;
-
-  await Promise.allSettled([
-    fs.unlink(getVideoFilePath(row.filename)),
-    row.thumbnail_filename
-      ? fs.unlink(path.join(thumbnailsDir, path.basename(row.thumbnail_filename)))
-      : Promise.resolve(),
-  ]);
-
-  return true;
+/**
+ * Deletes the metadata row only if the recording still has the storage location the caller
+ * inspected. This keeps deletes safe when a Drive migration or compression swaps files at the
+ * same moment.
+ */
+export function deleteVideoRow(
+  id: string,
+  userId: string,
+  guard: { storageProvider: VideoStorageProvider; driveFileId: string | null },
+): boolean {
+  const result = db
+    .prepare(
+      `DELETE FROM videos
+       WHERE id = ? AND user_id = ? AND storage_provider = ?
+         AND COALESCE(drive_file_id, '') = ?`,
+    )
+    .run(id, userId, guard.storageProvider, guard.driveFileId ?? "");
+  return result.changes > 0;
 }
 
 export function incrementViews(id: string, userId: string): number | null {
@@ -221,23 +278,122 @@ export function incrementViews(id: string, userId: string): number | null {
 export function markVideoCompressed(
   id: string,
   userId: string,
-  file: { filename: string; mimeType: string; sizeBytes: number },
+  file: {
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    driveFileId?: string | null;
+    /** Only swap the files if the recording still points at the source we compressed. */
+    expected: {
+      storageProvider: VideoStorageProvider;
+      filename: string;
+      driveFileId: string | null;
+    };
+  },
 ): Video | null {
   const result = db
     .prepare(
       `UPDATE videos
-       SET filename = ?, mime_type = ?, size_bytes = ?, is_compressed = 1, updated_at = ?
-       WHERE id = ? AND user_id = ?`,
+       SET filename = ?, mime_type = ?, size_bytes = ?, is_compressed = 1,
+           drive_file_id = COALESCE(?, drive_file_id), updated_at = ?
+       WHERE id = ? AND user_id = ?
+         AND storage_provider = ?
+         AND filename = ?
+         AND COALESCE(drive_file_id, '') = ?`,
     )
-    .run(file.filename, file.mimeType, file.sizeBytes, new Date().toISOString(), id, userId);
+    .run(
+      file.filename,
+      file.mimeType,
+      file.sizeBytes,
+      file.driveFileId ?? null,
+      new Date().toISOString(),
+      id,
+      userId,
+      file.expected.storageProvider,
+      file.expected.filename,
+      file.expected.driveFileId ?? "",
+    );
   return result.changes > 0 ? getVideo(id, userId) : null;
 }
 
-export function setThumbnail(id: string, userId: string, filename: string): boolean {
+export function setThumbnail(
+  id: string,
+  userId: string,
+  file: { filename: string | null; driveThumbnailFileId: string | null },
+): boolean {
   const result = db
-    .prepare("UPDATE videos SET thumbnail_filename = ? WHERE id = ? AND user_id = ?")
-    .run(filename, id, userId);
+    .prepare(
+      `UPDATE videos
+       SET thumbnail_filename = ?, drive_thumbnail_file_id = ?
+       WHERE id = ? AND user_id = ?`,
+    )
+    .run(file.filename, file.driveThumbnailFileId, id, userId);
   return result.changes > 0;
+}
+
+/** Moves a still-local recording to Drive after its file has been uploaded. */
+export function promoteVideoToDrive(
+  id: string,
+  userId: string,
+  input: { expectedFilename: string; driveFileId: string; sizeBytes: number },
+): boolean {
+  const result = db
+    .prepare(
+      `UPDATE videos
+       SET storage_provider = 'drive', drive_file_id = ?, size_bytes = ?, updated_at = ?
+       WHERE id = ? AND user_id = ? AND storage_provider = 'local' AND filename = ?`,
+    )
+    .run(
+      input.driveFileId,
+      input.sizeBytes,
+      new Date().toISOString(),
+      id,
+      userId,
+      input.expectedFilename,
+    );
+  return result.changes > 0;
+}
+
+/** Attaches a Drive poster frame and drops the local thumbnail reference in one step. */
+export function promoteThumbnailToDrive(
+  id: string,
+  userId: string,
+  input: { expectedFilename: string; driveThumbnailFileId: string },
+): boolean {
+  const result = db
+    .prepare(
+      `UPDATE videos
+       SET drive_thumbnail_file_id = ?, thumbnail_filename = NULL, updated_at = ?
+       WHERE id = ? AND user_id = ? AND thumbnail_filename = ?
+         AND (drive_thumbnail_file_id IS NULL OR drive_thumbnail_file_id = '')`,
+    )
+    .run(
+      input.driveThumbnailFileId,
+      new Date().toISOString(),
+      id,
+      userId,
+      input.expectedFilename,
+    );
+  return result.changes > 0;
+}
+
+/** Recordings (or poster frames) that still live on local disk and should move to Drive. */
+export function listDriveMigrationCandidateIds(userId: string): string[] {
+  const rows = db
+    .prepare(
+      `SELECT id FROM videos
+       WHERE user_id = ?
+         AND (
+           storage_provider = 'local'
+           OR (
+             thumbnail_filename IS NOT NULL
+             AND (drive_thumbnail_file_id IS NULL OR drive_thumbnail_file_id = '')
+           )
+         )
+       ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(userId) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
 }
 
 export function listComments(videoId: string, userId: string): Comment[] | null {

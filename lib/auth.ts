@@ -235,12 +235,26 @@ export async function loginWithGoogle(profile: {
   const now = new Date().toISOString();
   let userId = "";
 
+  const ensureDriveNotUsedByAnotherAccount = (targetUserId: string) => {
+    const driveOwner = db
+      .prepare("SELECT user_id FROM drive_connections WHERE google_sub = ? AND user_id <> ?")
+      .get(profile.sub, targetUserId) as { user_id: string } | undefined;
+    if (driveOwner) {
+      throw new AuthError(
+        "This Google account is already used for Google Drive storage in another Clipnest account.",
+        409,
+        "google_drive_conflict",
+      );
+    }
+  };
+
   const linkAccount = db.transaction(() => {
     const byGoogle = db.prepare("SELECT * FROM users WHERE google_sub = ?").get(profile.sub) as
       | UserRow
       | undefined;
     if (byGoogle) {
       userId = byGoogle.id;
+      ensureDriveNotUsedByAnotherAccount(byGoogle.id);
       db.prepare(
         "UPDATE users SET name = ?, avatar_url = ?, updated_at = ? WHERE id = ?",
       ).run(profile.name, profile.picture ?? byGoogle.avatar_url, now, byGoogle.id);
@@ -259,6 +273,7 @@ export async function loginWithGoogle(profile: {
         );
       }
       userId = byEmail.id;
+      ensureDriveNotUsedByAnotherAccount(byEmail.id);
       db.prepare(
         "UPDATE users SET google_sub = ?, avatar_url = ?, name = ?, updated_at = ? WHERE id = ?",
       ).run(profile.sub, profile.picture ?? byEmail.avatar_url, profile.name, now, byEmail.id);
@@ -266,6 +281,7 @@ export async function loginWithGoogle(profile: {
     }
 
     userId = createId("u_");
+    ensureDriveNotUsedByAnotherAccount(userId);
     try {
       db.prepare(
         `INSERT INTO users (id, email, name, google_sub, avatar_url, created_at, updated_at)

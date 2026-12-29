@@ -29,6 +29,8 @@ const OAUTH_ERRORS: Record<string, string> = {
   google_expired: "That Google sign-in link expired. Please try again.",
   google_unverified: "Google couldn't confirm that email address, so sign-in was stopped.",
   google_account_conflict: "That email is already linked to a different sign-in method.",
+  google_drive_conflict:
+    "That Google account is already used for Google Drive storage in another Clipnest account.",
   google_failed: "Google sign-in couldn't be completed. Please try again.",
 };
 

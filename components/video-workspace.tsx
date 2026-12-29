@@ -16,6 +16,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Cloud,
   Copy,
   Download,
   Eye,
@@ -499,6 +500,19 @@ export function VideoWorkspace({ video, comments: initialComments, viewerName }:
                   </dt>
                   <dd>{formatLabel}</dd>
                 </div>
+                <div className="detail-row">
+                  <dt>
+                    {current.storageProvider === "drive" ? (
+                      <Cloud size={16} aria-hidden="true" />
+                    ) : (
+                      <HardDrive size={16} aria-hidden="true" />
+                    )}
+                    Storage
+                  </dt>
+                  <dd>
+                    {current.storageProvider === "drive" ? "Google Drive" : "This server"}
+                  </dd>
+                </div>
               </dl>
             </section>
 
@@ -558,11 +572,17 @@ export function VideoWorkspace({ video, comments: initialComments, viewerName }:
               </div>
               {!current.isCompressed && !compressing && !compressionError && !compressionNote ? (
                 <p className="compress-hint">
-                  Convert to H.264 MP4 (up to 1920 px wide) to shrink the file size.
+                  {current.storageProvider === "drive"
+                    ? "Convert to H.264 MP4 (up to 1920 px wide) to shrink the file size. The compressed copy replaces the file in Google Drive."
+                    : "Convert to H.264 MP4 (up to 1920 px wide) to shrink the file size."}
                 </p>
               ) : null}
               {compressing ? (
-                <p className="compress-hint">Compressing to H.264 MP4 — this can take a moment…</p>
+                <p className="compress-hint">
+                  {current.storageProvider === "drive"
+                    ? "Downloading from Google Drive, compressing to H.264 MP4 and uploading the result — this can take a moment…"
+                    : "Compressing to H.264 MP4 — this can take a moment…"}
+                </p>
               ) : null}
               {compressionError ? (
                 <p className="form-error compress-feedback" role="alert">
@@ -597,7 +617,11 @@ export function VideoWorkspace({ video, comments: initialComments, viewerName }:
       <ConfirmDialog
         open={deleteOpen}
         title="Delete this recording?"
-        description={`“${current.title}” and all of its comments will be permanently removed. This can't be undone.`}
+        description={
+          current.storageProvider === "drive"
+            ? `“${current.title}”, its files in Google Drive and all of its comments will be permanently removed. This can't be undone.`
+            : `“${current.title}” and all of its comments will be permanently removed. This can't be undone.`
+        }
         confirmLabel="Delete recording"
         busy={deleting}
         error={deleteError}

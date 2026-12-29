@@ -5,8 +5,11 @@ import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError } from "@/lib/api-utils";
 import { getCurrentUser } from "@/lib/auth";
+import { DriveApiError } from "@/lib/drive-errors";
+import { driveErrorResponse } from "@/lib/drive-http";
 import { slugify } from "@/lib/format";
-import { getVideoFilePath, getVideoSource } from "@/lib/videos";
+import { downloadDriveFile } from "@/lib/google-drive";
+import { getVideoFilePath, getVideoStorageRow } from "@/lib/videos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,30 +45,36 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   if (!user) return jsonError("Please sign in to continue.", 401);
 
   const { id } = await params;
-  const video = getVideoSource(id, user.id);
-  if (!video) return jsonError("Recording not found.", 404);
+  const storage = getVideoStorageRow(id, user.id);
+  if (!storage) return jsonError("Recording not found.", 404);
 
-  const filePath = getVideoFilePath(video.filename);
   let size: number;
-  try {
-    const stat = await fsp.stat(filePath);
-    if (!stat.isFile()) return jsonError("Recording file not found.", 404);
-    size = stat.size;
-  } catch {
-    return jsonError("Recording file not found.", 404);
+  if (storage.storageProvider === "drive") {
+    if (!storage.driveFileId) return jsonError("Recording file not found.", 404);
+    // The database keeps the byte size in sync after every upload and compression.
+    size = storage.sizeBytes;
+  } else {
+    const localPath = getVideoFilePath(storage.filename);
+    try {
+      const stat = await fsp.stat(localPath);
+      if (!stat.isFile()) return jsonError("Recording file not found.", 404);
+      size = stat.size;
+    } catch {
+      return jsonError("Recording file not found.", 404);
+    }
   }
 
-  const extension = path.extname(video.filename).replace(/^\./, "") || "webm";
+  const extension = path.extname(storage.filename).replace(/^\./, "") || "webm";
   const wantsDownload = request.nextUrl.searchParams.get("download") === "1";
   const headers = new Headers({
-    "Content-Type": video.mimeType,
+    "Content-Type": storage.mimeType,
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=0, must-revalidate",
   });
 
   if (wantsDownload) {
-    const asciiName = `${slugify(video.title)}.${extension}`;
-    const utf8Name = encodeURIComponent(`${video.title}.${extension}`).replace(
+    const asciiName = `${slugify(storage.title)}.${extension}`;
+    const utf8Name = encodeURIComponent(`${storage.title}.${extension}`).replace(
       /['()*]/g,
       (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
     );
@@ -81,16 +90,39 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   }
 
   const rangeHeader = request.headers.get("range");
+  let range: { start: number; end: number } | null = null;
   if (rangeHeader) {
-    const range = parseRange(rangeHeader, size);
-    if (range === "invalid") {
+    const parsed = parseRange(rangeHeader, size);
+    if (parsed === "invalid") {
       headers.set("Content-Range", `bytes */${size}`);
       return new Response(null, { status: 416, headers });
     }
-    const { start, end } = range;
-    headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-    headers.set("Content-Length", String(end - start + 1));
-    const stream = fs.createReadStream(filePath, { start, end });
+    range = parsed;
+  }
+
+  if (storage.storageProvider === "drive") {
+    try {
+      const upstream = await downloadDriveFile(user.id, storage.driveFileId!, range ?? undefined);
+      if (range) {
+        headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
+        headers.set("Content-Length", String(range.end - range.start + 1));
+        return new Response(upstream.body, { status: 206, headers });
+      }
+      headers.set("Content-Length", String(size));
+      return new Response(upstream.body, { status: 200, headers });
+    } catch (error) {
+      if (error instanceof DriveApiError && error.code === "not_found") {
+        return jsonError("Recording file not found in Google Drive.", 404);
+      }
+      return driveErrorResponse(error);
+    }
+  }
+
+  const filePath = getVideoFilePath(storage.filename);
+  if (range) {
+    headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
+    headers.set("Content-Length", String(range.end - range.start + 1));
+    const stream = fs.createReadStream(filePath, { start: range.start, end: range.end });
     return new Response(toWebStream(stream), { status: 206, headers });
   }
 

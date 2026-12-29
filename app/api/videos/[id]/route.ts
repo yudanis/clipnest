@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, normalizeDescription, normalizeTitle } from "@/lib/api-utils";
 import { getCurrentUser } from "@/lib/auth";
-import { deleteVideo, getVideo, listComments, updateVideo } from "@/lib/videos";
+import { DriveApiError } from "@/lib/drive-errors";
+import { driveErrorResponse } from "@/lib/drive-http";
+import { deleteVideoForUser } from "@/lib/video-actions";
+import { getVideo, listComments, updateVideo } from "@/lib/videos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,7 +64,13 @@ export async function DELETE(_request: NextRequest, { params }: RouteContext) {
   if (!user) return jsonError("Please sign in to continue.", 401);
 
   const { id } = await params;
-  const deleted = await deleteVideo(id, user.id);
-  if (!deleted) return jsonError("Recording not found.", 404);
-  return NextResponse.json({ ok: true });
+  try {
+    const result = await deleteVideoForUser(id, user.id);
+    if (result === "not_found") return jsonError("Recording not found.", 404);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (error instanceof DriveApiError) return driveErrorResponse(error);
+    console.error("Failed to delete recording:", error);
+    return jsonError("The recording could not be deleted. Please try again.", 500);
+  }
 }

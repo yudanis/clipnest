@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { RecordGate } from "@/components/record-gate";
 import { RecordStudio } from "@/components/record-studio";
 import { requireUser } from "@/lib/auth";
+import { getDriveStatus } from "@/lib/drive-connections";
+import { resumeDriveMigrationIfNeeded } from "@/lib/drive-migration";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +13,13 @@ export const metadata: Metadata = {
 };
 
 export default async function RecordPage() {
-  await requireUser("/record");
-  return <RecordStudio />;
+  const user = await requireUser("/record");
+  resumeDriveMigrationIfNeeded(user.id);
+  const driveStatus = getDriveStatus(user.id);
+
+  if (!driveStatus.connected || driveStatus.needsReconnect) {
+    return <RecordGate status={driveStatus} />;
+  }
+
+  return <RecordStudio driveEmail={driveStatus.googleEmail} />;
 }
