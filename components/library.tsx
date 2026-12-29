@@ -162,7 +162,7 @@ export function Library({ initialVideos, driveStatus, driveNotice }: LibraryProp
                 <span className="status-pulse" aria-hidden="true" />
                 {driveStatus.connected && !driveStatus.needsReconnect
                   ? "Ready to record"
-                  : "Connect Drive to record"}
+                  : "Recording on this server"}
               </span>
             </div>
             <div className="hero-stats">
@@ -187,7 +187,7 @@ export function Library({ initialVideos, driveStatus, driveNotice }: LibraryProp
               )}
               {driveStatus.connected && !driveStatus.needsReconnect
                 ? "New recordings are saved privately to your Google Drive."
-                : "Videos and comments are saved privately to your account."}
+                : "New recordings are saved privately on this server. Connect Google Drive whenever you like and they move there automatically."}
             </p>
           </aside>
         </section>
@@ -196,6 +196,7 @@ export function Library({ initialVideos, driveStatus, driveNotice }: LibraryProp
           initialStatus={driveStatus}
           initialNotice={driveNotice}
           nextPath="/"
+          purpose="library"
         />
 
         <section className="library-section" id="library" aria-labelledby="library-list-heading">

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -109,10 +110,13 @@ function StageMock() {
 }
 
 type RecordStudioProps = {
+  driveReady: boolean;
   driveEmail: string | null;
+  /** Optional storage panel shown under the header when Drive isn't connected. */
+  storageNotice?: ReactNode;
 };
 
-export function RecordStudio({ driveEmail }: RecordStudioProps) {
+export function RecordStudio({ driveReady, driveEmail, storageNotice }: RecordStudioProps) {
   const router = useRouter();
 
   const [phase, setPhase] = useState<Phase>("setup");
@@ -1040,6 +1044,8 @@ export function RecordStudio({ driveEmail }: RecordStudioProps) {
         </ol>
       </div>
 
+      {storageNotice ? <div className="record-storage-notice">{storageNotice}</div> : null}
+
       {supportChecked && !supported ? (
         <div className="alert alert-error studio-support-alert" role="alert">
           <CircleAlert size={19} aria-hidden="true" />
@@ -1681,10 +1687,23 @@ export function RecordStudio({ driveEmail }: RecordStudioProps) {
               </div>
 
               <p className="save-destination">
-                <Cloud size={15} aria-hidden="true" />
+                {driveReady ? (
+                  <Cloud size={15} aria-hidden="true" />
+                ) : (
+                  <HardDrive size={15} aria-hidden="true" />
+                )}
                 <span>
-                  Saves to your Google Drive{driveEmail ? ` (${driveEmail})` : ""} after a quick
-                  compression pass.
+                  {driveReady ? (
+                    <>
+                      Saves to your Google Drive{driveEmail ? ` (${driveEmail})` : ""} after a quick
+                      compression pass.
+                    </>
+                  ) : (
+                    <>
+                      Saves privately on this server after a quick compression pass. When you
+                      connect Google Drive, Clipnest moves it into your Drive automatically.
+                    </>
+                  )}
                 </span>
               </p>
 
@@ -1714,7 +1733,11 @@ export function RecordStudio({ driveEmail }: RecordStudioProps) {
                   ) : (
                     <Check size={19} aria-hidden="true" />
                   )}
-                  {saving ? "Saving to Google Drive…" : "Save to library"}
+                  {saving
+                    ? driveReady
+                      ? "Saving to Google Drive…"
+                      : "Saving…"
+                    : "Save to library"}
                 </button>
                 <button
                   type="button"

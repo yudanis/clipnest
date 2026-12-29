@@ -35,12 +35,15 @@ export async function POST(request: NextRequest) {
     ? Math.max(0, Math.min(Math.round(rawDuration), 24 * 60 * 60 * 1000))
     : 0;
 
+  // Recording works without Google Drive: recordings fall back to local storage and move into
+  // the user's Drive automatically once they connect it.
   const result = await saveRecording({
     request,
     userId: user.id,
     title,
     description,
     durationMs,
+    allowLocalFallback: true,
   });
   if (!result.ok) return result.response;
   return NextResponse.json({ video: result.video }, { status: 201 });

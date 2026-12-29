@@ -132,7 +132,7 @@ export function DrivePanel({
         {status.googleEmail ? ` (${status.googleEmail})` : ""}.{" "}
         {isPractice
           ? "New practice answers are saved on this server until you reconnect."
-          : "New recordings are paused."}
+          : "New recordings are saved on this server until you reconnect."}
         {existingLocal > 0
           ? ` ${existingLocal} ${existingLocal === 1 ? "recording is" : "recordings are"} still safely on this server and will move once you reconnect.`
           : ""}
@@ -159,7 +159,7 @@ export function DrivePanel({
       <>
         {isPractice
           ? "Practice answers are saved privately on this server. To also keep them in your own Google Drive, this server is missing some setup:"
-          : "Clipnest stores new recordings in each user's own Google Drive, but this server is missing some setup:"}{" "}
+          : "New recordings are saved privately on this server. To also keep them in your own Google Drive, this server is missing some setup:"}{" "}
         {setupTextFor(status)}
         {existingLocal > 0
           ? ` ${existingLocal} existing ${existingLocal === 1 ? "recording stays" : "recordings stay"} on this server until Drive is available.`
@@ -167,12 +167,14 @@ export function DrivePanel({
       </>
     );
   } else {
-    title = isPractice ? "Connect Google Drive to sync answers" : "Connect Google Drive to record";
+    title = isPractice
+      ? "Connect Google Drive to sync answers"
+      : "Connect Google Drive to sync recordings";
     text = (
       <>
         {isPractice
           ? "Practice works without Google Drive — answers are saved privately on this server. Connect once and Clipnest creates a private “Clipnest” folder in your Drive and moves your answers there automatically."
-          : "Each account keeps its recordings in its own Google Drive, using that account's storage. Connect once and Clipnest creates a private “Clipnest” folder there."}
+          : "Recording works without Google Drive — new recordings are saved privately on this server. Connect once and Clipnest creates a private “Clipnest” folder in your Drive and moves your recordings there automatically."}
         {existingLocal > 0
           ? ` Your ${existingLocal} existing ${existingLocal === 1 ? "recording" : "recordings"} will be moved to Google Drive automatically.`
           : ""}

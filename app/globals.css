@@ -2227,6 +2227,14 @@ svg {
   margin-bottom: 26px;
 }
 
+.record-storage-notice {
+  margin: -4px 0 24px;
+}
+
+.record-storage-notice .drive-panel {
+  margin-top: 0;
+}
+
 .studio-title {
   margin: 12px 0 10px;
   font-family: var(--font-display);
@@ -4036,78 +4044,6 @@ svg {
   background: rgba(0, 0, 0, 0.06);
 }
 
-.drive-gate {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  max-width: 760px;
-  padding: 28px;
-}
-
-.drive-gate.is-warning {
-  border-color: #f2ddb2;
-}
-
-.drive-gate-icon {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 18px;
-  background: var(--iris-soft);
-  color: var(--iris);
-}
-
-.drive-gate.is-warning .drive-gate-icon {
-  background: #fff3d8;
-  color: #9a6a14;
-}
-
-.drive-gate-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.drive-gate-title {
-  font-family: var(--font-display);
-  font-size: clamp(1.8rem, 3vw, 2.3rem);
-  font-weight: 400;
-  line-height: 1.05;
-  letter-spacing: -0.015em;
-}
-
-.drive-gate-copy p {
-  color: var(--ink-soft);
-  font-size: 0.94rem;
-  line-height: 1.65;
-}
-
-.drive-gate-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.45rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: 12px;
-  background: var(--surface-tint);
-  font-size: 0.84rem !important;
-}
-
-.drive-gate-note svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--muted);
-}
-
-.drive-gate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 4px;
-}
-
 .save-destination {
   display: flex;
   align-items: flex-start;
@@ -4159,12 +4095,6 @@ div.form-error {
 
   .drive-panel-actions {
     padding-left: 0;
-  }
-
-  .drive-gate {
-    flex-direction: column;
-    gap: 14px;
-    padding: 20px;
   }
 }
 
