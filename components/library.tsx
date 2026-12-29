@@ -8,6 +8,7 @@ import {
   Cloud,
   Film,
   HardDrive,
+  Mic,
   Play,
   Search,
   Sparkles,
@@ -141,6 +142,10 @@ export function Library({ initialVideos, driveStatus, driveNotice }: LibraryProp
               <Link href="/record" className="btn btn-primary btn-lg">
                 <Video size={19} aria-hidden="true" />
                 New recording
+              </Link>
+              <Link href="/practice" className="btn btn-secondary btn-lg">
+                <Mic size={18} aria-hidden="true" />
+                Interview practice
               </Link>
               <a href="#library" className="btn btn-secondary btn-lg">
                 <Film size={18} aria-hidden="true" />

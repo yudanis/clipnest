@@ -15,6 +15,7 @@ export function AppHeader({ user }: AppHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const onRecordPage = pathname === "/record";
+  const onPracticePage = pathname === "/practice" || pathname.startsWith("/practice/");
   const onAuthPage = pathname === "/login" || pathname === "/register";
   const [loggingOut, setLoggingOut] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -52,6 +53,13 @@ export function AppHeader({ user }: AppHeaderProps) {
                 aria-current={pathname === "/" ? "page" : undefined}
               >
                 Library
+              </Link>
+              <Link
+                href="/practice"
+                className={`app-nav-link${onPracticePage ? " is-active" : ""}`}
+                aria-current={onPracticePage ? "page" : undefined}
+              >
+                Practice
               </Link>
               <Link
                 href="/record"

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { PRACTICE_QUESTIONS } from "./practice-content";
 
 const dataDir = process.env.CLIPNEST_DATA_DIR
   ? path.resolve(process.env.CLIPNEST_DATA_DIR)
@@ -10,6 +11,86 @@ export const uploadsDir = path.join(dataDir, "uploads");
 export const thumbnailsDir = path.join(dataDir, "thumbnails");
 export const tempDir = path.join(dataDir, "tmp");
 const databasePath = path.join(dataDir, "clipnest.db");
+
+const PRACTICE_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS interview_questions (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    difficulty TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    why_it_matters TEXT NOT NULL,
+    time_guide_seconds INTEGER NOT NULL DEFAULT 90,
+    look_for_json TEXT NOT NULL DEFAULT '[]',
+    avoid_json TEXT NOT NULL DEFAULT '[]',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS interview_answers (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL REFERENCES interview_questions(id),
+    video_id TEXT NOT NULL UNIQUE REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'recorded',
+    self_rating INTEGER,
+    self_notes TEXT NOT NULL DEFAULT '',
+    transcript TEXT,
+    transcript_json TEXT,
+    evaluation_json TEXT,
+    overall_score INTEGER,
+    model TEXT,
+    error TEXT,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_interview_answers_user_created
+    ON interview_answers (user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_interview_answers_user_question
+    ON interview_answers (user_id, question_id, created_at DESC);
+`;
+
+function seedPracticeQuestions(database: Database.Database): void {
+  const now = new Date().toISOString();
+  const upsert = database.prepare(
+    `INSERT INTO interview_questions
+      (id, slug, title, category, difficulty, prompt, why_it_matters, time_guide_seconds,
+       look_for_json, avoid_json, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(slug) DO UPDATE SET
+       title = excluded.title,
+       category = excluded.category,
+       difficulty = excluded.difficulty,
+       prompt = excluded.prompt,
+       why_it_matters = excluded.why_it_matters,
+       time_guide_seconds = excluded.time_guide_seconds,
+       look_for_json = excluded.look_for_json,
+       avoid_json = excluded.avoid_json,
+       sort_order = excluded.sort_order`,
+  );
+  const seedAll = database.transaction(() => {
+    for (const question of PRACTICE_QUESTIONS) {
+      upsert.run(
+        question.id,
+        question.slug,
+        question.title,
+        question.category,
+        question.difficulty,
+        question.prompt,
+        question.whyItMatters,
+        question.timeGuideSeconds,
+        JSON.stringify(question.lookFor),
+        JSON.stringify(question.avoid),
+        question.sortOrder,
+        now,
+      );
+    }
+  });
+  seedAll();
+}
 
 function createDatabase(): Database.Database {
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -96,6 +177,8 @@ function createDatabase(): Database.Database {
       ON comments (video_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_videos_created
       ON videos (created_at DESC);
+
+    ${PRACTICE_SCHEMA_SQL}
   `);
 
   return database;
@@ -135,6 +218,10 @@ function migrateDatabase(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_videos_user_storage
       ON videos (user_id, storage_provider);
   `);
+  // Practice tables were added after accounts and Drive storage; create them on existing
+  // databases and keep the curated question bank in sync with the code.
+  database.exec(PRACTICE_SCHEMA_SQL);
+  seedPracticeQuestions(database);
 }
 
 const globalForDatabase = globalThis as typeof globalThis & {

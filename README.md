@@ -22,6 +22,7 @@ Every account has its own private library and its own Google Drive storage: new 
 - **Per-user Google Drive storage** — each account connects its own Google Drive through a separate OAuth flow (`drive.file` scope only — Clipnest can only see files it creates). New recordings require a connected Drive and are saved to a `Clipnest` folder there, using that account's storage quota. Playback, downloads, thumbnails and compression are proxied through Clipnest, so no raw Drive links or Drive access ever reach the browser, and other Clipnest accounts still get a 404 for recordings they don't own.
 - **Automatic migration of existing recordings** — recordings created before Drive storage existed stay playable from local disk until their owner connects Google Drive; they are then moved to Drive automatically in the background (with progress, retry, restart recovery, and local copies removed only after the Drive upload is recorded).
 - **Built-in compression** — when ffmpeg is installed, new recordings are temporarily written to local disk, automatically re-encoded to H.264/AAC MP4 (capped at 1920 px wide, CRF 28) and only then uploaded to Drive. In testing, a 10 s 2560×1080 VP9 clip shrank from 3.6 MB to ~0.5 MB. Older/large recordings can be compressed on demand with the **Compress video** button; Drive-stored videos are downloaded to a temp folder, re-encoded, uploaded as a new Drive file, and swapped in atomically. The original file is kept if compression fails or wouldn't make it smaller.
+- **Interview practice** — a seeded bank of 12 behavioral questions across Teamwork, Conflict, Failure, Leadership, Ambiguity and Impact. Each question page shows why interviewers ask it, what a strong answer covers, common pitfalls and the five-dimension rubric. Record a timed answer (camera + microphone, pause/resume/mute, auto-stop at 5:00) straight into your Google Drive, then rewatch it in your attempt history and leave a private self-rating and notes. Practice answers are ordinary recordings in your library, so they stream, compress and delete through the same Drive pipeline; other accounts get a 404. AI transcription and feedback are not part of this phase.
 - **Timestamped comments** — the composer attaches the current playback time to new comments (toggleable), and clicking a timestamp badge jumps to that moment. Comments are stored per video with the commenter's name.
 - **Reliable delivery** — recordings stream with HTTP range support (`Range`/`206`) for scrubbing on both local disk and Google Drive, thumbnails are proxied from Drive (or local disk until migrated), and metadata lives in SQLite with cascading deletes.
 - **Polished responsive UI** — custom design system that works on desktop, tablet and mobile, with reduced-motion support.
@@ -192,13 +193,24 @@ Recordings created before Drive storage was added keep `storage_provider = 'loca
 - A failed upload (for example, quota exceeded) leaves that video local and playable; fixed quota or network problems can be retried with **Retry migration** (`POST /api/drive/migrate`).
 - A migration interrupted by a server restart is resumed the next time the Drive status endpoint is polled (`GET /api/drive/status`). Migrations are keyed per user, so two users never block each other.
 
+## Interview practice (Phase A)
+
+Sign in and open **Practice** in the header (or `/practice`).
+
+- **Question bank** — 12 behavioral questions (two per competency) with warm-up, core and stretch difficulties. Questions live in the `interview_questions` table and are re-synced from `lib/practice-content.ts` on every server start, so the bank survives upgrades and never duplicates.
+- **Answer guidance** — each question includes why interviewers ask it, what a strong answer covers, what to avoid, a suggested length (1:30–2:00) and the shared rubric: structure, specificity, ownership, impact and reflection.
+- **Practice recorder** — a focused camera + microphone recorder at `/practice/[slug]`. It shows a live preview, suggested-length progress, pause/resume, mute and stop, and stops automatically at 5:00. After recording you can play the answer back before saving or record it again.
+- **Drive-first saving** — practice answers need a connected Google Drive. They are compressed locally when ffmpeg is available, uploaded to the same `Clipnest` folder, and stored as a normal video row linked to an `interview_answers` row. If Drive is disconnected, the page shows the Drive panel instead of the recorder.
+- **Attempt history & self-review** — `/practice` shows your recent attempts and per-question attempt counts; `/practice/answers/[id]` plays the attempt and lets you save a 1–5 self-rating and private notes. Attempts are scoped to the signed-in account, and deleting an attempt removes its Drive recording, comments and self-review.
+- **Not in this phase** — transcription, rubric scoring by an AI model, score trends, sharing/mentor review, coding mode and a live interviewer. The `interview_answers` table already has columns for transcript, evaluation, model and score so those phases can build on it without another migration.
+
 ## Data & storage
 
 By default Clipnest writes to `./data` inside the project:
 
 ```
 data/
-  clipnest.db        SQLite database (users, sessions, videos, comments, drive_connections)
+  clipnest.db        SQLite database (users, sessions, videos, comments, drive_connections, interview_questions, interview_answers)
   uploads/           temporary uploads and legacy local recordings awaiting migration
   thumbnails/        temporary posters and legacy local posters awaiting migration
 ```
@@ -214,7 +226,7 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 
 - Recordings are limited to **4 GB** each. Video bytes live in each user's Google Drive, so Drive storage limits and quotas apply per connected Google account.
 - To back up Clipnest itself, stop the server and copy the whole data directory (or let SQLite's WAL checkpoint first by stopping it). Back up video files in Google Drive separately; deleting the SQLite database loses the metadata that maps videos to Drive file IDs.
-- **Authentication is required.** Pages redirect to `/login`; every `/api/videos/**` endpoint (including streams and thumbnails) returns `401` without a valid session and `404` when a recording belongs to another account.
+- **Authentication is required.** Pages redirect to `/login`; every `/api/videos/**` and `/api/practice/**` endpoint (including streams and thumbnails) returns `401` without a valid session and `404` when a recording or practice attempt belongs to another account.
 - **Libraries are private per account.** A copied video URL only works while signed in as the account that owns that recording. There are no public share links or team workspaces yet.
 - **Legacy data:** recordings created before accounts existed have `user_id = NULL` until the first account is registered on that database; that first account claims them automatically in the same transaction as its creation. Back up `data/` before upgrading if you want an extra safety copy.
 - **Deployment:** serve Clipnest over HTTPS (the session cookie automatically gains `Secure` behind an HTTPS reverse proxy). Set `CLIPNEST_APP_URL` / `GOOGLE_REDIRECT_URI` / `GOOGLE_DRIVE_REDIRECT_URI` to your public origin when using Google sign-in and Drive. Session tokens are stored hashed in SQLite and Drive OAuth tokens are encrypted with `CLIPNEST_TOKEN_KEY`, so treat `data/clipnest.db` and the key as sensitive. Make sure the server has temp-disk space for resumable uploads and Drive video compression.
@@ -238,6 +250,7 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 | Playback | `app/api/videos/[id]/stream/route.ts`, `lib/google-drive.ts` | Proxies local disk or Drive files with `Range`/`206` support and an optional `?download=1` attachment |
 | Google Drive | `lib/google-drive.ts`, `lib/drive-connections.ts`, `lib/drive-migration.ts`, `lib/token-crypto.ts`, `app/api/drive/**`, `app/api/auth/google/drive/**` | Per-user OAuth connection, encrypted tokens, resumable uploads, folder management, background migration and retry |
 | Metadata | `lib/db.ts`, `lib/videos.ts`, `lib/compress.ts`, `lib/video-actions.ts`, `app/api/videos/**` | `better-sqlite3` with WAL mode and foreign keys; every query is scoped to the signed-in user; uploads and compression use temporary local files, then upload to Drive |
+| Practice | `lib/practice-content.ts`, `lib/practice.ts`, `app/practice/**`, `app/api/practice/**`, `components/practice-*.tsx` | Seeded question bank, owner-scoped attempt queries, camera+mic practice recorder, self-review, and attempt history; recordings reuse the shared upload pipeline |
 | UI | `components/**`, `app/globals.css` | Custom CSS design tokens; fonts are bundled locally via `@fontsource`; Drive panel, record gate and storage-aware video workspace |
 
 ### Format notes
@@ -252,7 +265,8 @@ CLIPNEST_DATA_DIR=/Volumes/Media/clipnest npm start
 - No public share links, team workspaces, roles or private/public visibility levels yet — libraries are strictly per-account.
 - No password reset flow, email verification for password accounts, two-factor auth, or Gmail API access (Google sign-in only reads basic profile/email).
 - No account deletion UI or Drive disconnect UI yet; deleting rows from `users` cascades to that user's sessions and videos, but Drive files and legacy local files in `data/uploads/` and `data/thumbnails/` must be removed manually if needed.
-- No trimming, editing, transcription, AI feedback, or upload of existing video files yet.
+- No trimming, editing, or upload of existing video files yet.
+- Interview practice currently stops at recording and self-review: there is no transcription, AI feedback, scoring rubric output, score trends, mentor sharing, coding mode or live interviewer yet. The `interview_answers` table reserves fields for those next phases.
 - No threaded comments or @mentions.
 - Screen + camera compositing runs on an HTML canvas in the page; in a background tab, the camera bubble can update less smoothly than the shared screen. Keeping the tab visible (or recording on a second monitor) gives the smoothest result.
 - Google Drive is the only remote storage backend; local disk is used only for temporary files and not-yet-migrated legacy recordings.
